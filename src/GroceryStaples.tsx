@@ -14,7 +14,9 @@ const errorMessage=(error:unknown)=>error instanceof Error?error.message:(error 
 export default function GroceryStaples({tools,disabled=false,openItemId,householdId,groceries,itemsLoading,itemsError,onListChanged}:Props){
  const tutorial=useTutorialPractice();
  const [open,setOpen]=useState(false),[staples,setStaples]=useState<GroceryStaple[]>([]),[loaded,setLoaded]=useState(false),[loading,setLoading]=useState(true),[loadError,setLoadError]=useState('');
- const [selected,setSelected]=useState<string[]>([]),[busy,setBusy]=useState(false),[actionError,setActionError]=useState(''),[notice,setNotice]=useState('');
+ const [busy,setBusy]=useState(false),[actionError,setActionError]=useState(''),[notice,setNotice]=useState('');
+ const [adding,setAdding]=useState<Set<string>>(()=>new Set()),[addErrors,setAddErrors]=useState<Set<string>>(()=>new Set());
+ const pendingAdds=useRef(new Set<string>());
  const [editor,setEditor]=useState<{item:GroceryStaple|null}|null>(null),[title,setTitle]=useState(''),[category,setCategory]=useState('Other'),[removeConfirm,setRemoveConfirm]=useState(false);
  const revealedItem=useRef<string|undefined>(undefined);
  const dirty=!!editor&&(title!==(editor.item?.title||'')||category!==(editor.item?.category||'Other'));
@@ -33,9 +35,6 @@ export default function GroceryStaples({tools,disabled=false,openItemId,househol
  useEffect(()=>{if(openItemId)setOpen(true)},[openItemId]);
  useEffect(()=>{if(!openItemId||revealedItem.current===openItemId||!open||loading)return;const frame=requestAnimationFrame(()=>{const node=document.getElementById('staple-'+openItemId);if(node){revealedItem.current=openItemId;node.focus({preventScroll:true});node.scrollIntoView({block:'center',behavior:'smooth'})}});return()=>cancelAnimationFrame(frame)},[openItemId,open,loading]);
  const openNames=useMemo(()=>new Set(groceries.filter(item=>!item.done).map(item=>normalizeGroceryTitle(item.title))),[groceries]);
- useEffect(()=>{setSelected(old=>{const next=old.filter(id=>staples.some(item=>item.id===id&&!openNames.has(normalizeGroceryTitle(item.title))));return next.length===old.length?old:next})},[staples,openNames]);
- const eligible=staples.filter(item=>!openNames.has(normalizeGroceryTitle(item.title)));
- const selectedAvailable=selected.filter(id=>eligible.some(item=>item.id===id));
  const suggestions=useMemo(()=>{
   const saved=new Set(staples.map(item=>normalizeGroceryTitle(item.title))),unique=new Map<string,Grocery>();
   for(const item of groceries){const key=normalizeGroceryTitle(item.title);if(key&&!saved.has(key)&&!unique.has(key))unique.set(key,item)}
@@ -54,16 +53,28 @@ export default function GroceryStaples({tools,disabled=false,openItemId,househol
   if(!mounted.current)return;setStaples(old=>[...old.filter(row=>row.id!==item.id),item].sort((a,b)=>a.title.localeCompare(b.title)));setNotice(editor?.item?'Staple updated.':'Saved to your household staples.');closeEditor();void load();
  })}
  async function remove(){if(!editor?.item)return;const item=editor.item;await perform(async()=>{
-  await deleteGroceryStaple(householdId,item.id);if(!mounted.current)return;setStaples(old=>old.filter(row=>row.id!==item.id));setSelected(old=>old.filter(id=>id!==item.id));setNotice('Removed from staples. Your shopping list is unchanged.');closeEditor();void load();
+  await deleteGroceryStaple(householdId,item.id);if(!mounted.current)return;setStaples(old=>old.filter(row=>row.id!==item.id));setNotice('Removed from staples. Your shopping list is unchanged.');closeEditor();void load();
  })}
- async function add(){const ids=selectedAvailable.slice(0,100);if(!ids.length||!canUseList||!canUseStaples)return;await perform(async()=>{
-  const result=await addGroceryStaples(householdId,ids);if(!mounted.current)return;setSelected([]);setNotice(result.added?`${result.added===1?'1 item':result.added+' items'} added to your shopping list.${result.skipped?' Already-listed items were skipped.':''}`:'These items are already on your shopping list.');await onListChanged();
- })}
- function toggle(id:string){setSelected(old=>old.includes(id)?old.filter(value=>value!==id):old.length<100?[...old,id]:old)}
+ async function add(item:GroceryStaple){
+  const {id,title}=item;
+  if(disabled||pending.current||!canUseList||!canUseStaples||openNames.has(normalizeGroceryTitle(title))||pendingAdds.current.has(id))return;
+  pendingAdds.current.add(id);
+  setAdding(new Set(pendingAdds.current));
+  setAddErrors(old=>new Set([...old].filter(value=>value!==id)));
+  try{
+   await addGroceryStaples(householdId,[id]);
+   await onListChanged();
+  }catch{
+   if(mounted.current)setAddErrors(old=>new Set([...old,id]));
+  }finally{
+   pendingAdds.current.delete(id);
+   if(mounted.current)setAdding(new Set(pendingAdds.current));
+  }
+ }
  return <section className={'grocery-staples'+(open?' is-open':'')} aria-label="Grocery staples">{guard.confirmation}
   <div className="staples-header"><button type="button" disabled={disabled} className="staples-toggle" aria-expanded={open} aria-controls="staples-content" onClick={()=>guard.requestClose(()=>{closeEditor();setOpen(value=>!value)})}><span className="staples-symbol"><Star size={19}/></span><span><b>Staples</b><small>{loaded&&!loadError?staples.length:''}</small></span><ChevronDown size={18}/></button>{tools}</div>
   {open&&<div className="staples-content" id="staples-content" inert={disabled}>
-   <p className="staples-intro">Keep the things you buy often here. Choose what you need, then add it to the shared shopping list.</p>
+   <p className="staples-intro">Tap a staple to add it to your shopping list.</p>
    {loadError&&<div className="staples-error" role="alert"><p>We couldn’t load your staples. {loadError}</p><button type="button" className="text-button" disabled={loading||busy} onClick={()=>void load()}>Try again</button></div>}
    {!loaded&&loading&&<p className="quiet" role="status">Loading your staples…</p>}
    {notice&&<p className="staples-notice" role="status"><Check size={16}/><span>{notice}</span></p>}
@@ -73,9 +84,18 @@ export default function GroceryStaples({tools,disabled=false,openItemId,househol
     {!staples.length&&<div className="staples-empty"><ShoppingBasket size={24}/><p>Milk, bread, coffee… save your first staple and it’ll be ready whenever you need it.</p></div>}
     {!!staples.length&&<>
      {!canUseList&&<p className="staples-list-help" role="status">{itemsError?'Your shopping list could not be refreshed. Try the list’s refresh above before adding staples.':'Checking your shopping list…'}</p>}
-     <div className="staples-rows">{staples.map(item=>{const onList=canUseList&&openNames.has(normalizeGroceryTitle(item.title));return <div id={'staple-'+item.id} tabIndex={-1} className={'staple-row'+(onList?' on-list':'')+(openItemId===item.id?' activity-destination':'')} key={item.id}><label className="staple-choice"><input type="checkbox" checked={onList||selectedAvailable.includes(item.id)} disabled={busy||onList||!canUseList||(!selectedAvailable.includes(item.id)&&selectedAvailable.length>=100)} onChange={()=>toggle(item.id)} aria-label={item.title+', add to shopping list'}/><span><b>{item.title}</b><small>{item.category}</small></span></label>{onList&&<span className="staple-on-list"><Check size={12}/>On list</span>}<button type="button" className="icon-button staple-edit" disabled={busy} aria-label={'Edit staple '+item.title} onClick={event=>beginEdit(item,event.currentTarget)}><Pencil size={16}/></button></div>})}</div>
-     <div className="staples-add-actions"><button type="button" className="text-button" disabled={busy||!canUseList||!eligible.length} onClick={()=>setSelected(selectedAvailable.length?[]:eligible.slice(0,100).map(item=>item.id))}>{selectedAvailable.length?'Clear selection':'Select available'}</button><button type="button" className="button primary" disabled={busy||!canUseList||!selectedAvailable.length} onClick={()=>void add()}><Plus size={16}/>{busy?'Adding…':selectedAvailable.length?`Add ${selectedAvailable.length} to list`:'Add to list'}</button></div>
-     {selectedAvailable.length>=100&&<p className="staples-list-help">Add up to 100 staples at a time.</p>}
+     <div className="staples-rows">{staples.map(item=>{
+      const onList=canUseList&&openNames.has(normalizeGroceryTitle(item.title));
+      const saving=adding.has(item.id);
+      return <div key={item.id}>
+       <div id={'staple-'+item.id} tabIndex={-1} className={'staple-row'+(onList?' on-list':'')+(openItemId===item.id?' activity-destination':'')}>
+        <label className="staple-choice"><input type="checkbox" checked={onList||saving} disabled={busy||onList||saving||!canUseList} onChange={()=>void add(item)} aria-label={item.title+', add to shopping list'}/><span><b>{item.title}</b><small>{item.category}</small></span></label>
+        <span role="status" className="staple-on-list">{onList?<><Check size={12}/>On list</>:saving?'Adding…':null}</span>
+        <button type="button" className="icon-button staple-edit" disabled={busy||saving} aria-label={'Edit staple '+item.title} onClick={event=>beginEdit(item,event.currentTarget)}><Pencil size={16}/></button>
+       </div>
+       {!onList&&addErrors.has(item.id)&&<p className="staples-error" role="alert">Couldn’t add {item.title}. Tap it to try again.</p>}
+      </div>
+     })}</div>
      <p className="staples-footnote">Picking an item up won’t remove it from your staples.</p>
     </>}
    </>}

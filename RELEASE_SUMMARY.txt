@@ -1,1 +1,1 @@
-Added short descriptions to the Admin Releases list and kept Quiet release available for updates without member notifications.
+Tap a saved staple to add it directly to the shared grocery list. Added staples are marked On list.
