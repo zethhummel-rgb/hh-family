@@ -4,7 +4,7 @@ import type {GuestEvent,Reply} from '../supabase/functions/event-guests/event';
 
 export type Guest = {id:string;email:string;reply:Reply|null;delivery:'sending'|'sent'|'unknown'|'preview'};
 export type GuestInvitation = {event:GuestEvent;sender:string;message:string;reply:Reply|null};
-export type GuestDelivery = {delivery:Guest['delivery'];preview?:Record<Reply,string>};
+export type GuestDelivery = {delivery:Guest['delivery'];preview?:Record<Reply,string>;previewText?:string};
 export type GuestCalendarStatus = {state:'view';eventId:string;date:string} |
  {state:'add'|'sign-in'|'wrong-account'|'no-household'|'unavailable'};
 export const replyStatus = {yes:'Yes',maybe:'Maybe',no:'No'};

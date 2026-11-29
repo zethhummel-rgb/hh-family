@@ -20,6 +20,7 @@ try{
  assert.equal(first.status,200,await first.clone().text());
  const result=await first.json();
  assert.equal(result.delivery,'preview');
+ assert.ok(result.previewText.includes('Front porch'));
  assert.equal(test.sent.length,0);
  const url=new URL(result.preview.yes);
  const token=new URLSearchParams(url.hash.slice(1)).get('event-invite');
@@ -85,6 +86,32 @@ try{
  assert.equal((await failure.request(invite,host)).status,400);
  assert.equal(failure.sent.length,1);
 
+ const placeId='fixture-hops-barley';
+ for(const environment of [test,live]){
+  await environment.db.exec('reset role');
+  await environment.db.query('update public.household_events set location=$1,location_place_id=$2 where id=$3',['Best Western Cornwall',placeId,eventId]);
+ }
+ const mappedInvite={...invite,email:'mapped@example.invalid',locationLabel:'Hops & Barley'};
+ const testMapped=await (await test.request(mappedInvite,host)).json();
+ assert.equal(testMapped.delivery,'preview');
+ assert.ok(testMapped.previewText.includes('Hops & Barley'));
+ assert.ok(!testMapped.previewText.includes('Best Western Cornwall'));
+ const mapToken=new URLSearchParams(new URL(testMapped.preview.yes).hash.slice(1)).get('event-invite');
+ const mappedEvent=(await (await test.request({action:'preview',token:mapToken})).json()).event;
+ assert.equal(new URL(mappedEvent.locationUrl).searchParams.get('query_place_id'),placeId);
+ assert.equal(mappedEvent.location,mappedEvent.locationUrl);
+ assert.equal((await live.request({...mappedInvite,locationLabel:'a'.repeat(121)},host)).status,400);
+ assert.equal((await live.request({...mappedInvite,locationLabel:'Hops & Barley <Patio>'},host)).status,200);
+ const mappedMail=live.sent.at(-1);
+ assert.ok(mappedMail.text.includes('Hops & Barley <Patio>'));
+ assert.ok(mappedMail.html.includes('Hops &amp; Barley &lt;Patio&gt;'));
+ assert.ok(mappedMail.html.includes('query_place_id='+placeId));
+ assert.ok(!mappedMail.html.includes('Best Western Cornwall'));
+ assert.ok(!mappedMail.text.includes('Best Western Cornwall'));
+ assert.equal((await live.request({...mappedInvite,email:'map-only@example.invalid',locationLabel:''},host)).status,200);
+ assert.ok(live.sent.at(-1).text.includes('View selected location on Google Maps'));
+ assert.ok(!live.sent.at(-1).text.includes('Best Western Cornwall'));
+
  const event=preview.event;
  const file=calendarFile(event,'Dinner,\nBring: tea; 👋'.repeat(10));
  const unfolded=file.replace(/\r\n /g,'');
@@ -98,11 +125,14 @@ try{
  assert.equal(eventHelpers.guestEvent(master,'2090-11-19').startsAt,'2090-11-19T23:00:00.000Z');
  assert.equal(eventHelpers.guestEvent({...master,exceptions:{'2090-11-19':null}},'2090-11-19'),null);
  assert.equal(eventHelpers.guestEvent(master,'2090-11-25'),null);
+ const mappedMaster={...master,location_place_id:placeId};
+ const moved={...mappedMaster,exceptions:{'2090-11-19':{location:'Back patio',location_place_id:null}}};
+ assert.equal(eventHelpers.guestEvent(moved,'2090-11-19').location,'Back patio');
 
  for(let attempt=1;attempt<=4;attempt++){
   const response=await test.request(invite,host);
   assert.equal(response.status,200,await response.clone().text());
-  await test.request({...target,action:'revoke',id:(await list())[0].id},host);
+  await test.request({...target,action:'revoke',id:(await list()).find(row=>row.email===invite.email).id},host);
  }
  await test.db.exec('reset role');
  await test.db.query('delete from public.household_events where id=$1',[eventId]);

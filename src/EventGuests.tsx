@@ -1,4 +1,4 @@
-import {createContext,useCallback,useEffect,useRef,useState} from 'react';
+import {createContext,useCallback,useEffect,useId,useRef,useState} from 'react';
 import {MailPlus} from 'lucide-react';
 import type {FamilyEvent} from './calendarData';
 import {testEnvironment} from './config';
@@ -15,10 +15,15 @@ type EditorOptions={saveForm?:string;series:boolean;disabled:boolean;onBusyChang
 export default function EventGuests({event,editor}:{event:FamilyEvent|null;editor?:EditorOptions}){
  const [open,setOpen]=useState(false),[guests,setGuests]=useState<Guest[]>([]),[loaded,setLoaded]=useState(false);
  const [email,setEmail]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
+ const [placeLabel,setPlaceLabel]=useState<{placeId:string;label:string}>();
  const [error,setError]=useState(''),[notice,setNotice]=useState(''),[cancel,setCancel]=useState<Guest|null>(null);
  const [preview,setPreview]=useState<GuestDelivery['preview']>();
+ const [previewText,setPreviewText]=useState('');
  const pending=useRef(false),input=useRef<HTMLInputElement>(null);
+ const placeHelpId=useId();
  const id=event?.series_id||event?.id,occurrence=event?.original_date||'';
+ const placeId=event?.location_place_id;
+ const locationLabel=placeLabel?.placeId===placeId?placeLabel?.label??'':'';
  const past=!!event&&Date.parse(event.ends_at)<=Date.now();
  const locked=busy||editor?.disabled;
  const {saveForm,series,onBusyChange}=editor||{};
@@ -36,14 +41,14 @@ export default function EventGuests({event,editor}:{event:FamilyEvent|null;edito
   pending.current=true;setBusy(true);onBusyChange?.(true);setError('');setNotice('');
   try{
    if(action==='send'){
-    setPreview(undefined);
-    const result=await hostGuestRequest<GuestDelivery>('send',id,occurrence,{email:email.trim(),message,version:event.version});
+    setPreview(undefined);setPreviewText('');
+    const result=await hostGuestRequest<GuestDelivery>('send',id,occurrence,{email:email.trim(),message,version:event.version,...(placeId&&locationLabel.trim()?{locationLabel:locationLabel.trim()}:{})});
     setNotice(result.delivery==='preview'?'TEST invitation ready. Open a reply link below.':result.delivery==='sent'?'Invitation sent.':'Email delivery could not be confirmed.');
-    setPreview(result.preview);setEmail('');setMessage('');
+    setPreview(result.preview);setPreviewText(result.previewText??'');setEmail('');setMessage('');
    }else{
     const result=await hostGuestRequest<{revoked:boolean}>('revoke',id,occurrence,{id:cancel?.id});
     setNotice(result.revoked?'Invitation cancelled.':'This invitation is already unavailable.');
-    setCancel(null);setPreview(undefined);
+    setCancel(null);setPreview(undefined);setPreviewText('');
    }
    await load();
   }catch(e){setError((e as Error).message)}
@@ -58,10 +63,12 @@ export default function EventGuests({event,editor}:{event:FamilyEvent|null;edito
     <button type="submit" className="button soft" form={saveForm} name="intent" value="invite" disabled={locked}>Save &amp; invite friends</button>
    </div>:event&&!past&&<form onSubmit={e=>{e.preventDefault();void change('send')}}>
     <label>Guest email<input ref={input} type="email" maxLength={254} required value={email} disabled={locked} onChange={e=>setEmail(e.target.value)}/></label>
+    {placeId&&<div><label>Location name in email (optional)<input type="text" maxLength={120} value={locationLabel} aria-describedby={placeHelpId} disabled={locked} onChange={e=>setPlaceLabel({placeId,label:e.target.value})}/></label><p id={placeHelpId} className="field-help">The email includes a map link to the place you picked.</p></div>}
     <label>Message for this guest (optional)<textarea maxLength={500} rows={2} value={message} disabled={locked} onChange={e=>setMessage(e.target.value)}/></label>
     <button type="submit" className="button primary" disabled={locked||!email.trim()}>{busy?'Working…':testEnvironment?'Create TEST invitation':'Send invitation'}</button>
    </form>}
    {notice&&<p role="status">{notice}</p>}
+   {testEnvironment&&previewText&&<details className="event-guest-email-preview"><summary>View TEST email</summary><p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{previewText}</p></details>}
    {preview&&<div className="event-guest-preview" aria-label="TEST email links">
     {(Object.keys(replyLabels) as Reply[]).map(reply=><a key={reply} href={preview[reply]} target="_blank" rel="noreferrer">{replyLabels[reply]}</a>)}
    </div>}

@@ -30,7 +30,7 @@ export async function fixture({test=true,sendError=false}={}){
  for(const file of ['schema.sql','calendar.sql','native-calendar-repeats.sql'])await db.exec(read('database/'+file));
  await db.exec("alter table public.household_events add column reminder_30_enabled boolean default true;create function private.native_calendar_writable(hid uuid) returns boolean language sql stable as $$select private.is_member(hid)$$;");
  const migrations=fs.readdirSync(new URL('../supabase/migrations/',import.meta.url));
- for(const suffix of ['_event_guest_rsvp.sql','_event_guest_hh_calendar.sql']){
+ for(const suffix of ['_event_guest_rsvp.sql','_event_guest_hh_calendar.sql','_event_venue_selection.sql']){
   const migration=migrations.find(name=>name.endsWith(suffix));
   await db.exec(read('supabase/migrations/'+migration));
  }

@@ -58,7 +58,7 @@ export default function GuestInvitationPage({token,suggested}:{token:string;sugg
    <div className="auth-brand"><img src="./icon.svg" alt=""/><span>HH</span></div>
    {invite?<><p>{invite.sender} invited you</p><h1>{invite.event.title}</h1>
     <p><CalendarDays size={17} aria-hidden="true"/> {guestEventDate(invite.event)}</p>
-    {invite.event.location&&<p>{invite.event.location}</p>}
+    {invite.event.locationUrl?<p><a href={invite.event.locationUrl} target="_blank" rel="noreferrer">View selected location on Google Maps</a></p>:invite.event.location&&<p>{invite.event.location}</p>}
     {invite.message&&<p className="guest-message">{invite.message}</p>}
     {invite.reply&&<p className="guest-rsvp-status" role="status"><Check size={16}/> Your reply: {replyStatus[invite.reply]}</p>}
     {calendar?<section className="guest-calendar-options" aria-labelledby="guest-calendar-title">
