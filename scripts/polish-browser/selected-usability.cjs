@@ -15,7 +15,12 @@ const event={id:'77777777-7777-4777-8777-777777777777',household_id:home,title:'
 const staple={id:'88888888-8888-4888-8888-888888888888',household_id:home,title:'Camp coffee',category:'Pantry',created_at:'2026-01-01'};
 const teaStaple={...staple,id:'88888888-8888-4888-8888-888888888889',title:'Camp tea'};
 const milkStaple={...staple,id:'88888888-8888-4888-8888-888888888880',title:'Milk',category:'Dairy & eggs'};
-products.push({...products[0],id:'33333333-3333-4333-8333-333333333339',title:teaStaple.title,category:teaStaple.category,done:true});
+const completedTea='cAmP   tEa';
+const occasionalItem='Birthday candles';
+products.push(
+ {...products[0],id:'33333333-3333-4333-8333-333333333339',title:completedTea,category:teaStaple.category,done:true},
+ {...products[0],id:'33333333-3333-4333-8333-333333333338',title:occasionalItem,category:'Household',done:true}
+);
 const exp=Math.floor(Date.now()/1000)+86400;
 const b64=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
 const session={access_token:[b64({alg:'HS256',typ:'JWT'}),b64({exp,sub:uid,aud:'authenticated',role:'authenticated',session_id:home}),'fixture'].join('.'),refresh_token:'fixture',expires_in:86400,expires_at:exp,token_type:'bearer',user};
@@ -120,8 +125,33 @@ if(req.method()==='PATCH'){for(const row of data){Object.assign(row,req.postData
   assert.equal(products.filter(row=>!row.done&&row.title===item.title).length,1);
  }
  assert(!await page.getByRole('button',{name:'Add to list',exact:true}).count());
- assert(products.some(row=>row.done&&row.title==='Camp tea'));
+ assert(products.some(row=>row.done&&row.title===completedTea));
  pass('Staples: tap the item or checkbox to add it, show On list, protect existing items, and retry failed adds');
+ const picked=page.locator('details.picked');
+ await picked.getByText('Picked up (1)',{exact:true}).click();
+ await picked.getByRole('button',{name:'Edit grocery '+occasionalItem,exact:true}).waitFor();
+ assert.equal(await picked.getByText(completedTea,{exact:true}).count(),0);
+ await page.getByRole('button',{name:'Complete Camp coffee',exact:true}).click();
+ await page.waitForFunction(()=>!document.querySelector('button[aria-label="Complete Camp coffee"]'));
+ assert.equal(await picked.getByText('Camp coffee',{exact:true}).count(),0);
+ assert.equal(await picked.locator('.grocery-row').count(),1);
+ assert(await stapleCheckbox('Camp coffee').isEnabled());
+ assert(!(await stapleCheckbox('Camp coffee').isChecked()));
+ pass('Picked up shows occasional groceries only and completed staples are ready to add again');
+ await page.waitForFunction(()=>[localStorage,sessionStorage].some(storage=>Object.keys(storage).some(key=>
+  key.startsWith('hh-test:shopping:v2:')&&JSON.parse(storage.getItem(key))?.stapleKeys?.includes('camp tea')
+ )),{},{timeout:10000});
+ await page.evaluate(()=>localStorage.setItem('fixture-offline','1'));
+ await page.reload();
+ await page.locator('.portal-offline-banner').waitFor();
+ await picked.getByText('Picked up (1)',{exact:true}).click();
+ await picked.getByRole('button',{name:'Edit grocery '+occasionalItem,exact:true}).waitFor();
+ assert.equal(await picked.locator('.grocery-row').count(),1);
+ await page.evaluate(()=>localStorage.removeItem('fixture-offline'));
+ await page.reload();
+ await page.locator('.staples-toggle').waitFor();
+ await page.locator('.staples-toggle').click();
+ pass('Picked up remembers which groceries are staples after opening HH offline');
  await page.getByRole('button',{name:'New staple',exact:true}).click();
  await page.getByLabel('Item name',{exact:true}).fill('Draft cereal');await nav('Calendar');await choose('Keep editing');assert.equal(await page.getByLabel('Item name',{exact:true}).inputValue(),'Draft cereal');
  await nav('Calendar');await choose('Discard');await page.locator('.calendar-view-switch').waitFor();
