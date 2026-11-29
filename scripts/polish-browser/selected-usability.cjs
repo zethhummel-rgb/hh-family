@@ -13,10 +13,13 @@ const note={id:'55555555-5555-4555-8555-555555555555',household_id:home,title:'P
 const meal={id:'66666666-6666-4666-8666-666666666666',household_id:home,title:'Camp chili',instructions:'Simmer the beans.',ingredients:[],source_url:'',version:1,meal_date:'2026-09-01',meal_type:'supper',created_at:'2026-01-01',updated_at:'2026-01-01'};
 const event={id:'77777777-7777-4777-8777-777777777777',household_id:home,title:'Camp registration',description:'Family day',location:'Cornwall',person:'Everyone',starts_at:'2026-12-01T15:00:00Z',ends_at:'2026-12-01T16:00:00Z',all_day:false,start_date:null,end_date:null,recurrence:[],exceptions:{},version:1};
 const staple={id:'88888888-8888-4888-8888-888888888888',household_id:home,title:'Camp coffee',category:'Pantry',created_at:'2026-01-01'};
+const teaStaple={...staple,id:'88888888-8888-4888-8888-888888888889',title:'Camp tea'};
+const milkStaple={...staple,id:'88888888-8888-4888-8888-888888888880',title:'Milk',category:'Dairy & eggs'};
+products.push({...products[0],id:'33333333-3333-4333-8333-333333333339',title:teaStaple.title,category:teaStaple.category,done:true});
 const exp=Math.floor(Date.now()/1000)+86400;
 const b64=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
 const session={access_token:[b64({alg:'HS256',typ:'JWT'}),b64({exp,sub:uid,aud:'authenticated',role:'authenticated',session_id:home}),'fixture'].join('.'),refresh_token:'fixture',expires_in:86400,expires_at:exp,token_type:'bearer',user};
-const tables={household_notes:[note],household_meal_plans:[meal],household_meal_recipes:[{...meal,id:'99999999-9999-4999-8999-999999999999',title:'Camp stew'}],household_events:[event],household_grocery_staples:[staple]};
+const tables={household_notes:[note],household_meal_plans:[meal],household_meal_recipes:[{...meal,id:'99999999-9999-4999-8999-999999999999',title:'Camp stew'}],household_events:[event],household_grocery_staples:[staple,teaStaple,milkStaple]};
 let server,browser,page,serve=true,writes=0,failWrites=false,reissues=0,sends=0,pauseHomeSave=false,releaseHomeSave=null;
 let householdName='Test Market Home';
 let invitations=[{id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',household_id:home,email:'relative@icolud.com',expires_at:new Date(Date.now()+86400000).toISOString(),used_at:null}];
@@ -50,6 +53,19 @@ else if(table==='household_invites'){
 }
 else if(table==='remove_family_person'){
  const body=req.postDataJSON();assert.equal(body.target_household,home);removedPeople.push(body);data=null;
+}
+else if(table==='add_grocery_staples'){
+ const {hid,staple_ids:ids}=req.postDataJSON();
+ assert.equal(hid,home);
+ assert.equal(ids.length,1);
+ if(failWrites){await route.fulfill({status:503,json:{message:'Fixture unavailable'}});return}
+ const saved=tables.household_grocery_staples.find(item=>item.id===ids[0]);
+ assert(saved);
+ if(products.some(item=>!item.done&&item.kind==='grocery'&&item.title===saved.title))data={added:0,skipped:1};
+ else{
+  products.push({...saved,id:require('node:crypto').randomUUID(),kind:'grocery',done:false,person:'Everyone',reminder_version:1});
+  data={added:1,skipped:0};
+ }
 }
 else if(u.pathname.includes('/rpc/'))data=table==='household_transition_active'?false:table==='household_calendar_source'?'hh':table==='pilot_status'?{is_host:true}:table==='pilot_invitations'?[]:{};
    else if(table==='household_members'){if(req.method()==='PATCH')Object.assign(member,req.postDataJSON());data=[member,...(removedPeople.some(p=>p.target_id===secondMember.user_id)?[]:[secondMember])];if(u.searchParams.has('user_id'))data=data.filter(m=>'eq.'+m.user_id===u.searchParams.get('user_id'));}
@@ -87,7 +103,26 @@ if(req.method()==='PATCH'){for(const row of data){Object.assign(row,req.postData
  const choose=name=>choice().getByRole('button',{name,exact:true}).click();
  const settings=()=>page.getByRole('button',{name:'Open Settings',exact:true}).click();
  await page.goto(url);await page.locator('.home-family-name').first().waitFor();
- await nav('Groceries');await page.locator('.staples-toggle').click();await page.getByRole('button',{name:'New staple',exact:true}).click();
+ await nav('Groceries');await page.locator('.staples-toggle').click();
+ const stapleCheckbox=title=>page.getByRole('checkbox',{name:title+', add to shopping list',exact:true});
+ await page.locator('#staple-'+milkStaple.id).getByText('On list',{exact:true}).waitFor();
+ assert(await stapleCheckbox('Milk').isChecked()&&await stapleCheckbox('Milk').isDisabled());
+ failWrites=true;
+ await stapleCheckbox('Camp coffee').click();
+ await page.getByRole('alert').getByText('Couldn’t add Camp coffee. Tap it to try again.',{exact:true}).waitFor();
+ assert(!(await stapleCheckbox('Camp coffee').isChecked()));
+ failWrites=false;
+ await page.locator('#staple-'+staple.id).getByText('Camp coffee',{exact:true}).click();
+ await stapleCheckbox('Camp tea').click();
+ for(const item of [staple,teaStaple]){
+  await page.locator('#staple-'+item.id).getByText('On list',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Complete '+item.title,exact:true}).waitFor();
+  assert.equal(products.filter(row=>!row.done&&row.title===item.title).length,1);
+ }
+ assert(!await page.getByRole('button',{name:'Add to list',exact:true}).count());
+ assert(products.some(row=>row.done&&row.title==='Camp tea'));
+ pass('Staples: tap the item or checkbox to add it, show On list, protect existing items, and retry failed adds');
+ await page.getByRole('button',{name:'New staple',exact:true}).click();
  await page.getByLabel('Item name',{exact:true}).fill('Draft cereal');await nav('Calendar');await choose('Keep editing');assert.equal(await page.getByLabel('Item name',{exact:true}).inputValue(),'Draft cereal');
  await nav('Calendar');await choose('Discard');await page.locator('.calendar-view-switch').waitFor();
  await nav('Groceries');await page.locator('.staples-toggle').click();await page.getByRole('button',{name:'New staple',exact:true}).click();await page.getByLabel('Item name',{exact:true}).fill('Save cereal');
