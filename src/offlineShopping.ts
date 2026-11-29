@@ -12,6 +12,7 @@ type Pick = Intent & {attempt?:Intent; conflict?:{server:ShoppingItem|null}};
 export type Trip = {
   user: string; home: string; name: string; saved: number; rows: ShoppingItem[];
   picks: Record<string, Pick>; notices: string[];
+  stapleKeys?: string[];
 };
 const fields = 'id,title,done,reminder_version,category,grocery_quantity,grocery_unit,grocery_store';
 export const tripEvent = 'hh-shopping-update';
@@ -87,8 +88,11 @@ export async function saveGroceries(user:string, home:string, name:string, items
   await edit(user, old => {
     const same = old?.home === home ? old : null;
     const merged = mergeRows(rows,same);
-    return { user, home, name, rows:merged, saved:Date.now(), picks:same?.picks || {}, notices:same?.notices || [] };
+    return { user, home, name, rows:merged, saved:Date.now(), picks:same?.picks || {}, notices:same?.notices || [], stapleKeys:same?.stapleKeys };
   });
+}
+export async function saveTripStapleKeys(user:string,home:string,keys:string[]) {
+  await edit(user,current=>current?.home===home?{...current,stapleKeys:keys}:current);
 }
 export async function pickItem(trip:Trip, id:string, done:boolean) {
   await edit(trip.user, current => {

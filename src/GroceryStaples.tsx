@@ -8,12 +8,38 @@ import {addGroceryStaples,deleteGroceryStaple,groceryCategories,loadGroceryStapl
 import './grocery-staples.css';
 
 type Grocery={id:string;title:string;category:string;done:number|boolean};
-type Props={tools?:ReactNode;disabled?:boolean;openItemId?:string;householdId:string;groceries:Grocery[];itemsLoading:boolean;itemsError:string;onListChanged:()=>Promise<void>};
+type Props={tools?:ReactNode;disabled?:boolean;openItemId?:string;householdId:string;groceries:Grocery[];itemsLoading:boolean;itemsError:string;onListChanged:()=>Promise<void>;data:ReturnType<typeof useGroceryStaples>};
 const errorMessage=(error:unknown)=>error instanceof Error?error.message:(error as {message?:string})?.message||'Please try again.';
 
-export default function GroceryStaples({tools,disabled=false,openItemId,householdId,groceries,itemsLoading,itemsError,onListChanged}:Props){
+export function useGroceryStaples(householdId:string,enabled:boolean){
+ const [rows,setRows]=useState<GroceryStaple[]|null>(null),[loading,setLoading]=useState(false),[loadError,setLoadError]=useState('');
+ const generation=useRef(0);
+ const load=useCallback(async()=>{
+  if(!enabled)return;
+  const request=++generation.current;setLoading(true);
+  try{
+   const rows=await loadGroceryStaples(householdId);
+   if(request===generation.current){setRows(rows);setLoadError('')}
+  }catch(error){if(request===generation.current)setLoadError(errorMessage(error))}
+  finally{if(request===generation.current)setLoading(false)}
+ },[householdId,enabled]);
+ useEffect(()=>{
+  if(!enabled){setLoading(false);return}
+  void load();
+  const refresh=()=>{if(!document.hidden)void load()};
+  window.addEventListener('focus',refresh);
+  const timer=setInterval(refresh,30000);
+  return()=>{generation.current++;window.removeEventListener('focus',refresh);clearInterval(timer)};
+ },[enabled,load]);
+ const keys=useMemo(()=>rows?.map(item=>normalizeGroceryTitle(item.title)).sort(),[rows]);
+ return {rows,setRows,keys,loading,loadError,load};
+}
+
+export default function GroceryStaples({tools,disabled=false,openItemId,householdId,groceries,itemsLoading,itemsError,onListChanged,data}:Props){
  const tutorial=useTutorialPractice();
- const [open,setOpen]=useState(false),[staples,setStaples]=useState<GroceryStaple[]>([]),[loaded,setLoaded]=useState(false),[loading,setLoading]=useState(true),[loadError,setLoadError]=useState('');
+ const {rows,setRows,loading,loadError,load}=data;
+ const staples=rows??[],loaded=rows!==null;
+ const [open,setOpen]=useState(false);
  const [busy,setBusy]=useState(false),[actionError,setActionError]=useState(''),[notice,setNotice]=useState('');
  const [adding,setAdding]=useState<Set<string>>(()=>new Set()),[addErrors,setAddErrors]=useState<Set<string>>(()=>new Set());
  const pendingAdds=useRef(new Set<string>());
@@ -23,23 +49,17 @@ export default function GroceryStaples({tools,disabled=false,openItemId,househol
  const guard=useUnsavedChanges(dirty,busy,closeEditor,save);
  useRegisteredDraft({dirty,busy,save,discard:closeEditor});
 
- const pending=useRef(false),mounted=useRef(false),generation=useRef(0),titleInput=useRef<HTMLInputElement>(null),newButton=useRef<HTMLButtonElement>(null),editorTrigger=useRef<HTMLElement|null>(null);
- const load=useCallback(async()=>{
-  const request=++generation.current;setLoading(true);
-  try{const rows=await loadGroceryStaples(householdId);if(mounted.current&&request===generation.current){setStaples(rows);setLoaded(true);setLoadError('')}}
-  catch(error){if(mounted.current&&request===generation.current)setLoadError(errorMessage(error))}
-  finally{if(mounted.current&&request===generation.current)setLoading(false)}
- },[householdId]);
- useEffect(()=>{mounted.current=true;void load();const refresh=()=>{if(!document.hidden&&!pending.current)void load()};window.addEventListener('focus',refresh);const timer=setInterval(refresh,30000);return()=>{mounted.current=false;generation.current++;window.removeEventListener('focus',refresh);clearInterval(timer)}},[load]);
+ const pending=useRef(false),mounted=useRef(false),titleInput=useRef<HTMLInputElement>(null),newButton=useRef<HTMLButtonElement>(null),editorTrigger=useRef<HTMLElement|null>(null);
+ useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[]);
  useEffect(()=>{if(editor)titleInput.current?.focus()},[editor]);
  useEffect(()=>{if(openItemId)setOpen(true)},[openItemId]);
  useEffect(()=>{if(!openItemId||revealedItem.current===openItemId||!open||loading)return;const frame=requestAnimationFrame(()=>{const node=document.getElementById('staple-'+openItemId);if(node){revealedItem.current=openItemId;node.focus({preventScroll:true});node.scrollIntoView({block:'center',behavior:'smooth'})}});return()=>cancelAnimationFrame(frame)},[openItemId,open,loading]);
  const openNames=useMemo(()=>new Set(groceries.filter(item=>!item.done).map(item=>normalizeGroceryTitle(item.title))),[groceries]);
  const suggestions=useMemo(()=>{
-  const saved=new Set(staples.map(item=>normalizeGroceryTitle(item.title))),unique=new Map<string,Grocery>();
+  const saved=new Set(data.keys),unique=new Map<string,Grocery>();
   for(const item of groceries){const key=normalizeGroceryTitle(item.title);if(key&&!saved.has(key)&&!unique.has(key))unique.set(key,item)}
   return [...unique.values()].sort((a,b)=>a.title.localeCompare(b.title));
- },[staples,groceries]);
+ },[data.keys,groceries]);
  const canUseList=!itemsLoading&&!itemsError,canUseStaples=loaded&&!loadError;
  function beginEdit(item:GroceryStaple|null,trigger:HTMLElement){guard.requestClose(()=>{editorTrigger.current=trigger;setEditor({item});setTitle(item?.title||'');setCategory(item?.category||'Other');setRemoveConfirm(false);setActionError('');setNotice('')})}
  function closeEditor(){setEditor(null);setRemoveConfirm(false);setActionError('');requestAnimationFrame(()=>{const target=editorTrigger.current;((target?.isConnected?target:null)||newButton.current)?.focus()})}
@@ -50,10 +70,10 @@ export default function GroceryStaples({tools,disabled=false,openItemId,househol
  }
  async function save(){if(tutorial.intercept('staple'))return false;if(!title.trim()){setActionError('Enter an item name.');titleInput.current?.focus();return false}return perform(async()=>{
   const item=await saveGroceryStaple(householdId,{title,category},editor?.item?.id);
-  if(!mounted.current)return;setStaples(old=>[...old.filter(row=>row.id!==item.id),item].sort((a,b)=>a.title.localeCompare(b.title)));setNotice(editor?.item?'Staple updated.':'Saved to your household staples.');closeEditor();void load();
+  if(!mounted.current)return;setRows(old=>[...(old??[]).filter(row=>row.id!==item.id),item].sort((a,b)=>a.title.localeCompare(b.title)));setNotice(editor?.item?'Staple updated.':'Saved to your household staples.');closeEditor();void load();
  })}
  async function remove(){if(!editor?.item)return;const item=editor.item;await perform(async()=>{
-  await deleteGroceryStaple(householdId,item.id);if(!mounted.current)return;setStaples(old=>old.filter(row=>row.id!==item.id));setNotice('Removed from staples. Your shopping list is unchanged.');closeEditor();void load();
+  await deleteGroceryStaple(householdId,item.id);if(!mounted.current)return;setRows(old=>old?.filter(row=>row.id!==item.id)??null);setNotice('Removed from staples. Your shopping list is unchanged.');closeEditor();void load();
  })}
  async function add(item:GroceryStaple){
   const {id,title}=item;
