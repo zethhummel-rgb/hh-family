@@ -1,7 +1,8 @@
 import {MapPin} from 'lucide-react';
 import {useEffect,useId,useRef,useState} from 'react';
+import type {PointerEvent as ReactPointerEvent} from 'react';
 import {isCurrentAuthClient,supabase} from './supabase';
-import {type Venue,useSavedVenue,venueResult,VenueAttribution} from './venueLocation';
+import {type Venue,useSavedVenue,venueResult,VenueAttribution,savedPlaceLabel} from './venueLocation';
 
 type Suggestion={kind:'address';address:string}|({kind:'venue'}&Venue);
 type LookupState={query:string;status:'ok'|'paused'|'rate_limited'|'unavailable';suggestions:Suggestion[]};
@@ -10,6 +11,7 @@ type Props={formId:string;value:string;placeId:string|null;disabled:boolean;sugg
 export default function EventLocationInput({formId,value,placeId,disabled,suggest,streetOnly,onChange}:Props){
  const listId=useId();
  const input=useRef<HTMLInputElement>(null);
+ const touch=useRef<{id:number;x:number;y:number;option:HTMLLIElement}|null>(null);
  const [focused,setFocused]=useState(false),[edited,setEdited]=useState('');
  const [result,setResult]=useState<LookupState|null>(null),[active,setActive]=useState(-1);
  const [selection,setSelection]=useState<Venue|null>(null);
@@ -48,6 +50,7 @@ export default function EventLocationInput({formId,value,placeId,disabled,sugges
  },[canSuggest,paused,query,streetOnly]);
 
  function closeSuggestions(){
+  touch.current=null;
   setResult(null);
   setEdited('');
   setActive(-1);
@@ -62,15 +65,39 @@ export default function EventLocationInput({formId,value,placeId,disabled,sugges
    onChange(suggestion.address,null);
   }
  }
+ function pointerDown(event:ReactPointerEvent<HTMLLIElement>){
+  if(event.button!==0||!event.isPrimary)return;
+  if(event.pointerType==='touch'||event.pointerType==='pen'){
+   touch.current={id:event.pointerId,x:event.screenX,y:event.screenY,option:event.currentTarget};
+  }
+  event.preventDefault();
+ }
+ function finishTouch(event:ReactPointerEvent<HTMLLIElement>,suggestion?:Suggestion){
+  const start=touch.current;
+  if(!start||start.id!==event.pointerId)return;
+  touch.current=null;
+  // A tap can blur the input before Safari dispatches a click. Keep the
+  // suggestions mounted until the finger is lifted or the scroll is cancelled.
+  const tapped=suggestion&&start.option===event.currentTarget
+   &&Math.hypot(event.screenX-start.x,event.screenY-start.y)<=12;
+  if(tapped){
+   setFocused(false);
+   choose(suggestion);
+   input.current?.blur();
+  }else if(document.activeElement!==input.current){
+   setFocused(false);
+   closeSuggestions();
+  }
+ }
 
  return <div className="event-location">
   <label className="event-location-input">
    <MapPin size={17} aria-hidden="true"/>
-   <input ref={input} form={formId} aria-label="Location (optional)" disabled={disabled} readOnly={!!placeId} maxLength={300} value={venue?.name??value}
+   <input ref={input} form={formId} aria-label="Location (optional)" disabled={disabled} readOnly={!!placeId} maxLength={300} value={venue?.name??(placeId?savedPlaceLabel:value)}
     autoComplete="off" placeholder="Add location" role={suggest?'combobox':undefined} aria-autocomplete={suggest?'list':undefined}
     aria-expanded={suggest?expanded:undefined} aria-controls={expanded?listId:undefined}
     aria-activedescendant={expanded&&active>=0?listId+'-'+active:undefined}
-    onFocus={()=>setFocused(true)} onBlur={()=>{setFocused(false);closeSuggestions()}}
+    onFocus={()=>setFocused(true)} onBlur={()=>{if(!touch.current){setFocused(false);closeSuggestions()}}}
     onChange={event=>{onChange(event.target.value,null);setEdited(event.target.value.trim());setResult(null);setActive(-1);setSelection(null)}}
     onKeyDown={event=>{
      if(!expanded||event.nativeEvent.isComposing)return;
@@ -94,7 +121,8 @@ export default function EventLocationInput({formId,value,placeId,disabled,sugges
    <ul id={listId} role="listbox" aria-label="Suggested locations">
     {suggestions.map((suggestion,index)=><li key={suggestion.kind==='venue'?suggestion.placeId:suggestion.address}
      id={listId+'-'+index} role="option" aria-selected={index===active}
-     onPointerDown={event=>event.preventDefault()} onClick={()=>choose(suggestion)}>
+     onPointerDown={pointerDown} onPointerUp={event=>finishTouch(event,suggestion)}
+     onPointerCancel={event=>finishTouch(event)} onClick={()=>choose(suggestion)}>
      {suggestion.kind==='venue'?<span className="event-venue-label"><strong>{suggestion.name}</strong><span>{suggestion.address}</span></span>:suggestion.address}
     </li>)}
    </ul>

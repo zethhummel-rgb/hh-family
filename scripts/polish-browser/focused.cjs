@@ -17,7 +17,9 @@ const session={access_token:[b64({alg:'HS256',typ:'JWT'}),b64({exp,sub:uid,aud:'
 let server,browser,page,serve=true,writes=0,failWrites=false,householdUseReports=0;
 const addressLookups=[],savedEvents=[];
 const suggestedStreet='12 Main Street, Example City, ON, Canada';
-const venueSuggestion={placeId:'fixture-venue-id',name:'John Gordon Construction',address:'Example venue address, Cornwall, ON'};
+const venueSuggestion={placeId:'fixture-venue-id',name:'Hops & Barley Restaurant & Lounge',address:'Vincent Massey Drive, Cornwall, ON'};
+const hotelSuggestion={placeId:'fixture-hotel-id',name:'Best Western Parkway Inn & Conference Centre',address:'1515 Vincent Massey Dr, Cornwall, ON'};
+const venueSearch='Best western Cornwall';
 const deleteHouseholdName='The Pilot’s Home';
 let deleteAttempts=0;
 let managedHomes=[
@@ -52,7 +54,8 @@ let managedHomes=[
    else if(table==='event-addresses'){
     const {query,placeId}=req.postDataJSON();if(query)addressLookups.push(query);
     data=query==='999 Limit'?{status:'paused',suggestions:[]}:
-     query==='john gordon'||placeId===venueSuggestion.placeId?{status:'ok',suggestions:[],venues:[venueSuggestion]}:
+     query===venueSearch?{status:'ok',suggestions:[],venues:[hotelSuggestion,venueSuggestion]}:
+     placeId===venueSuggestion.placeId?{status:'ok',suggestions:[],venues:[venueSuggestion]}:
      {status:'ok',suggestions:[suggestedStreet,'124 Main Street, Example City, ON, Canada']};
    }
    else if(table==='household_events'&&['POST','PATCH'].includes(req.method())){
@@ -177,10 +180,17 @@ let managedHomes=[
  await page.locator('.event-save-bar').getByRole('button',{name:'Add event'}).click();
  await page.locator('.event-modal').waitFor({state:'detached'});
  await page.getByRole('button',{name:'Add event',exact:true}).click();
- await address.fill('john gordon');
- const business=addressList.getByRole('option',{name:/John Gordon Construction.*Example venue address/s});
+ await address.fill(venueSearch);
+ const business=addressList.getByRole('option',{name:/Hops & Barley Restaurant & Lounge.*Vincent Massey/s});
  await business.getByText(venueSuggestion.address,{exact:true}).waitFor();
- await business.click();
+ const touch={pointerType:'touch',isPrimary:true,pointerId:23,button:0,screenX:160,screenY:220};
+ await business.dispatchEvent('pointerdown',touch);
+ await business.dispatchEvent('pointercancel',touch);
+ assert.equal(await address.inputValue(),venueSearch,'A cancelled touch does not select the venue');
+ // iPhone can dismiss the keyboard before the suggestion gets a click.
+ await business.dispatchEvent('pointerdown',touch);
+ await address.evaluate(input=>input.blur());
+ await business.dispatchEvent('pointerup',touch);
  assert.equal(await address.inputValue(),venueSuggestion.name);
  await page.locator('.event-venue-preview').getByText(venueSuggestion.address,{exact:true}).waitFor();
  await newEventTitle.fill('Venue suggestion fixture');
@@ -196,7 +206,7 @@ let managedHomes=[
  await page.getByRole('button',{name:'Edit',exact:true}).click();
  await page.waitForFunction(expected=>document.querySelector('input[aria-label="Location (optional)"]')?.value===expected,venueSuggestion.name);
  assert.equal(savedEvents[1].location_place_id,venueSuggestion.placeId);
- assert.equal(savedEvents[1].location,'john gordon');
+ assert.equal(savedEvents[1].location,venueSearch);
  await page.getByRole('button',{name:'Change location',exact:true}).click();
  await address.fill('Side entrance');
  await page.getByRole('button',{name:'Save changes',exact:true}).click();

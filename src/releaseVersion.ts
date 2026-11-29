@@ -1,4 +1,4 @@
-export const appReleaseVersion = 'V3.1';
+export const appReleaseVersion = 'V3.2';
 
 export function parseReleaseVersion(value: string): string | undefined {
   const version = value.trim().toUpperCase();

@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {isCurrentAuthClient,supabase} from './supabase';
 
 export type Venue={placeId:string;name:string;address:string};
+export const savedPlaceLabel='Selected place';
 
 export function venueResult(value:unknown):value is Venue{
  if(!value||typeof value!=='object')return false;
@@ -55,7 +56,7 @@ export function EventLocationLabel({placeId,text,detailed=false,className}:{plac
  },[placeId,detailed]);
  const venue=useSavedVenue(placeId??null,detailed||visible);
  return <span ref={anchor} className={className}>
-  {venue?<span className="saved-venue">{venue.name}{detailed&&<span>{venue.address}</span>}<VenueAttribution/></span>:text}
-  {detailed&&placeId&&<a className="venue-map-link" href={'https://www.google.com/maps/search/?'+new URLSearchParams({api:'1',query:text||'Location',query_place_id:placeId})} target="_blank" rel="noreferrer">View on Google Maps</a>}
+  {venue?<span className="saved-venue">{venue.name}{detailed&&<span>{venue.address}</span>}<VenueAttribution/></span>:placeId?savedPlaceLabel:text}
+  {detailed&&placeId&&<a className="venue-map-link" href={'https://www.google.com/maps/search/?'+new URLSearchParams({api:'1',query:venue?.name??savedPlaceLabel,query_place_id:placeId})} target="_blank" rel="noreferrer">View on Google Maps</a>}
  </span>;
 }
