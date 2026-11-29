@@ -1,1 +1,1 @@
-Fixed tapping a suggested event location on iPhone so HH saves the selected place.
+Event invitations link to the selected place and let you add a name for guests to see in the email.

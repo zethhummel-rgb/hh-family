@@ -88,7 +88,9 @@ Deno.serve(async(req:Request)=>{
   if(action!=='send')return json({error:'Invalid request.'},400);
   const email=typeof body.email==='string'?body.email.trim().toLowerCase():'';
   const message=typeof body.message==='string'?body.message.trim():'';
+  const locationLabel=typeof body.locationLabel==='string'?body.locationLabel.trim():'';
   if(!validMailAddress(email)||Array.from(message).length>500)return json({error:'Enter a valid email address and a note of up to 500 characters.'},400);
+  if(locationLabel.length>120||/[\x00-\x1f\x7f]/.test(locationLabel))return json({error:'Enter a single-line location name of up to 120 characters.'},400);
   if(live&&(!validMailAddress(from)||password.length!==16))return json({error:'Event invitation email is unavailable. Please try again later.'},503);
   const record=await service('event',target);
   const event=record&&guestEvent(record.event,occurrence);
@@ -97,7 +99,7 @@ Deno.serve(async(req:Request)=>{
   const token=hex(crypto.getRandomValues(new Uint8Array(32))),tokenHash=await hash(token);
   const claim=await service('claim',{...target,email,message,hash:tokenHash,version:record.event.version});
   if(!claim)return unavailable();
-  const mail=eventGuestMessage(app,token,claim.sender,event,message);
+  const mail=eventGuestMessage(app,token,claim.sender,event,message,locationLabel);
   let delivery=test?'preview':'sent';
   if(live){
    try{await sendGmail({from,to:email,password,deliveryId:claim.id,...mail})}
@@ -105,6 +107,6 @@ Deno.serve(async(req:Request)=>{
   }
   // Never encourage an automatic resend after the mail server may have accepted it.
   try{await service('finish',{hash:tokenHash,delivery})}catch{}
-  return json({delivery,...(test?{preview:mail.links}:{})});
+  return json({delivery,...(test?{preview:mail.links,previewText:mail.text}:{})});
  }catch(error){return json({error:error instanceof Error&&safeErrors.has(error.message)?error.message:'Could not complete this request. Please try again.'},400)}
 });

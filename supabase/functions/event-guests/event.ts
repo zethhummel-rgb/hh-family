@@ -11,6 +11,7 @@ export type GuestEvent = {
  id:string;
  title:string;
  location:string;
+ locationUrl?:string;
  startsAt:string;
  endsAt:string;
  allDay:boolean;
@@ -30,8 +31,13 @@ export function guestEvent(master:NativeEvent, occurrence:string):GuestEvent|nul
   if(!instance)return null;
   event=instance;
  }else if(occurrence)return null;
+ const placeId=event.location_place_id;
+ const locationUrl=placeId&&/^[A-Za-z0-9_-]{1,300}$/.test(placeId)
+  ?'https://www.google.com/maps/search/?'+new URLSearchParams({api:'1',query:'Selected place',query_place_id:placeId}).toString()
+  :undefined;
  return {
-  id:event.id,title:event.title,location:event.location,startsAt:event.starts_at,endsAt:event.ends_at,
+  id:event.id,title:event.title,location:locationUrl??event.location,...(locationUrl?{locationUrl}:{}),
+  startsAt:event.starts_at,endsAt:event.ends_at,
   allDay:event.all_day,startDate:event.start_date,endDate:event.end_date
  };
 }
