@@ -1,1 +1,1 @@
-Create a new two-way HH calendar in your own Google account, with an option to disconnect an older one-way copy.
+Delete unused pilot invitations and dismiss unwanted join requests from Admin.

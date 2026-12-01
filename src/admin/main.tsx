@@ -1,4 +1,4 @@
-import {lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode} from 'react';
+import {lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {ArrowUpRight, Bell, MessageSquare, PackageCheck, Palette, Star, Ticket, Users} from 'lucide-react';
 import {testEnvironment} from '../config';
@@ -6,7 +6,7 @@ import {appReleaseVersion} from '../releaseVersion';
 import {
   createPilotInvitation, familyAppUrl, getAdminStatus, getDashboard,
   pilotInvitationUrl, sendPilotInvitation,
-  type AdminClient, type DashboardSnapshot, type GetAdminClient, type PilotInvitation,
+  type AdminClient, type DashboardSnapshot, type GetAdminClient, type PilotInvitation, type PilotRemoval,
 } from './api';
 import ContentPanel from './ContentPanel';
 import Inbox from './Inbox';
@@ -219,6 +219,45 @@ function Dashboard({getClient}: {getClient: GetAdminClient}) {
   const [sendError, setSendError] = useState('');
   const [receipt, setReceipt] = useState<Receipt>();
   const [copyMessage, setCopyMessage] = useState('');
+  const [removal, setRemoval] = useState<PilotRemoval>();
+  const [removing, setRemoving] = useState(false);
+  const [removalError, setRemovalError] = useState('');
+  const [removalNotice, setRemovalNotice] = useState('');
+  const removalHeading = useRef<HTMLHeadingElement>(null);
+  const removalTrigger = useRef<HTMLButtonElement>(null);
+  const removalStatus = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    if (removal) removalHeading.current?.focus();
+    else if (removalNotice) removalStatus.current?.focus();
+  }, [removal, removalNotice]);
+
+  function askToRemove(target: PilotRemoval, button: HTMLButtonElement) {
+    removalTrigger.current = button;
+    setRemovalError('');
+    setRemovalNotice('');
+    setRemoval(target);
+  }
+
+  async function removeEntry(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!removal || removing) return;
+    setRemoving(true);
+    setRemovalError('');
+    try {
+      setSnapshot(await getDashboard(await getClient(), removal));
+      if (removal.action === 'delete_invite' && receipt?.email === removal.email) {
+        setReceipt(undefined);
+        setCopyMessage('');
+      }
+      setRemovalNotice(removal.action === 'delete_invite' ? 'Invitation deleted.' : 'Join request dismissed.');
+      setRemoval(undefined);
+    } catch (error) {
+      setRemovalError(error instanceof Error ? error.message : 'HH could not confirm the change. Try again.');
+    } finally {
+      setRemoving(false);
+    }
+  }
 
   async function refresh() {
     setLoading(true);
@@ -290,7 +329,7 @@ function Dashboard({getClient}: {getClient: GetAdminClient}) {
         {snapshot && <p className="capacity">{snapshot.capacity.used} of {snapshot.capacity.total} pilot places reserved</p>}
         <form onSubmit={send}>
           <label>Recipient email<input id="recipient" type="email" autoComplete="off" autoCapitalize="none" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={254} /></label>
-          <button className="primary" disabled={sending || loading || !snapshot || snapshot.capacity.used >= snapshot.capacity.total}>{sending ? 'Working…' : testEnvironment ? 'Create invitation' : 'Send invitation'}</button>
+          <button className="primary" disabled={sending || loading || !!removal || !snapshot || snapshot.capacity.used >= snapshot.capacity.total}>{sending ? 'Working…' : testEnvironment ? 'Create invitation' : 'Send invitation'}</button>
         </form>
         {sendError && <p className="message error" role="alert">{sendError}</p>}
         {receipt && <div className="receipt">
@@ -302,7 +341,7 @@ function Dashboard({getClient}: {getClient: GetAdminClient}) {
           }[receipt.delivery]}</p>
           <p className="detail">{receipt.email}</p>
           <button type="button" onClick={() => void copyLink(receipt.token)}>Copy invitation link</button>
-          {receipt.delivery === 'unconfirmed' && <button type="button" disabled={sending} onClick={async () => {
+          {receipt.delivery === 'unconfirmed' && <button type="button" disabled={sending || !!removal} onClick={async () => {
             setSending(true);
             setReceipt({...receipt, delivery: 'sending'});
             await deliver(receipt.email, receipt.token);
@@ -315,10 +354,10 @@ function Dashboard({getClient}: {getClient: GetAdminClient}) {
       <section className="panel records" aria-label="Pilot requests and invitations">
         <div className="record-nav">
           <div className="record-view" role="group" aria-label="View">
-            <button type="button" aria-pressed={selection === 'requests'} onClick={() => setSelection('requests')}>Join requests</button>
-            <button type="button" aria-pressed={selection === 'invitations'} onClick={() => setSelection('invitations')}>Invitations</button>
+            <button type="button" aria-pressed={selection === 'requests'} disabled={!!removal} onClick={() => setSelection('requests')}>Join requests</button>
+            <button type="button" aria-pressed={selection === 'invitations'} disabled={!!removal} onClick={() => setSelection('invitations')}>Invitations</button>
           </div>
-          <button type="button" onClick={() => void refresh()} disabled={loading}>Refresh</button>
+          <button type="button" onClick={() => void refresh()} disabled={loading || !!removal || sending}>Refresh</button>
         </div>
         <div className="filters">
           <label>Search<input type="search" placeholder={selection === 'requests' ? 'Name or email' : 'Email address'} value={search} onChange={(event) => setSearch(event.target.value)} /></label>
@@ -330,6 +369,20 @@ function Dashboard({getClient}: {getClient: GetAdminClient}) {
           </select></div>}
         </div>
         {loadError && <p className="message error" role="alert">{loadError}</p>}
+        {removalNotice && <p ref={removalStatus} className="message" role="status" tabIndex={-1}>{removalNotice}</p>}
+        {removal && <form className="admin-pilot-confirm" aria-labelledby="pilot-removal-heading" onSubmit={removeEntry}>
+          <h3 id="pilot-removal-heading" ref={removalHeading} tabIndex={-1}>{removal.action === 'delete_invite' ? 'Delete invitation?' : 'Dismiss join request?'}</h3>
+          <p><strong>{removal.email}</strong></p>
+          <p>{removal.action === 'delete_invite' ? 'The invitation link will stop working.' : 'This removes the request from the dashboard. Any invitation you already sent can be deleted under Invitations.'}</p>
+          {removalError && <p className="message error" role="alert">{removalError}</p>}
+          <div className="admin-household-actions">
+            <button type="button" disabled={removing} onClick={() => {
+              setRemoval(undefined);
+              removalTrigger.current?.focus();
+            }}>Cancel</button>
+            <button type="submit" className="danger" disabled={removing}>{removing ? 'Working…' : removal.action === 'delete_invite' ? 'Delete invitation' : 'Dismiss request'}</button>
+          </div>
+        </form>}
         {loading && <p className="empty" role="status">Loading pilot activity…</p>}
         {snapshot && selection === 'requests' && <>
           {!requests.length && !loading && <p className="empty">{requestFilter !== 'All' || needle ? 'No requests match these filters.' : 'New invitation requests from the HH website will appear here.'}</p>}
@@ -348,6 +401,8 @@ function Dashboard({getClient}: {getClient: GetAdminClient}) {
                     setEmail(request.email);
                     document.getElementById('recipient')?.focus();
                   }}>Invite</button>}
+                  <button type="button" disabled={sending || loading || removing} aria-label={`Dismiss request from ${request.name}`}
+                    onClick={(event) => askToRemove({action: 'dismiss_request', id: request.id, email: request.email}, event.currentTarget)}>Dismiss request</button>
                 </div>
               </li>)}
           </ul>
@@ -365,7 +420,10 @@ function Dashboard({getClient}: {getClient: GetAdminClient}) {
                   {invite.used_at && <span className="detail">Accepted {showDate(invite.used_at)}</span>}
                   {invite.delivery_status && emailStatus[invite.delivery_status] && <span className="detail">{emailStatus[invite.delivery_status]}</span>}
                 </div>
-                <div className="record-actions"><Status value={status} /></div>
+                <div className="record-actions"><Status value={status} />
+                  {!invite.used_at && <button type="button" disabled={sending || loading || removing} aria-label={`Delete invitation for ${invite.email}`}
+                    onClick={(event) => askToRemove({action: 'delete_invite', id: invite.id, email: invite.email}, event.currentTarget)}>Delete invitation</button>}
+                </div>
               </li>;
             })}
           </ul>

@@ -51,6 +51,7 @@ try{
  for(const name of ['20261110231839_hh_one_email_invitations','20261112181000_hh_pilot_request_mail','20261126210000_hh_site_admin_dashboard','20261126213000_hh_admin_content','20261126220000_hh_admin_auth_policy']){
   await db.exec(read(`supabase/migrations/${name}.sql`));
  }
+ await db.exec(read('supabase/migrations/20261201223636_hh_admin_invitation_removal.sql'));
  await db.exec("insert into private.hh_seasonal_palettes(palette,enabled) values('winter',true)");
  await db.exec(read('supabase/migrations/20261126230000_hh_seasonal_palette_schedule.sql'));
  assert.deepEqual((await db.query('select * from private.hh_seasonal_palettes')).rows,[
@@ -255,6 +256,25 @@ try{
  assert.equal(snapshot.requests.find(row=>row.id===preview.id).status,'preview');
  assert.equal(snapshot.invitations.find(row=>row.id===invitation.id).delivery_status,'sent');
  assert.ok(snapshot.invitations.find(row=>row.id===invitation.id).used_at);
+ await assert.rejects(dashboard('delete_invite',{id:invitation.id}),/already been accepted/);
+ await assert.rejects(dashboard('delete_invite',{id:'invalid'}),/Choose a valid pilot entry/);
+ const disposableEmail='unused-pilot@hh-qa.invalid';
+ const disposableToken=(await dashboard('create_invite',{email:disposableEmail})).token;
+ const disposableId=(await dashboard('snapshot')).invitations.find(row=>row.email===disposableEmail).id;
+ await as('admin');
+ await assert.rejects(dashboard('delete_invite',{id:disposableId}),/Verify your second factor/);
+ await as('otherHost','aal2');
+ await assert.rejects(dashboard('dismiss_request',{id:preview.id}),/Admin access required/);
+ await assert.rejects(dashboard('delete_invite',{id:disposableId}),/Admin access required/);
+ await as('admin','aal2');
+ assert.equal((await dashboard('dismiss_request',{id:preview.id})).requests.length,1);
+ assert.equal((await dashboard('dismiss_request',{id:preview.id})).requests.length,1);
+ const afterRemoval=await dashboard('delete_invite',{id:disposableId});
+ assert.equal(afterRemoval.invitations.some(row=>row.id===disposableId),false);
+ assert.deepEqual(afterRemoval.capacity,{used:2,total:14});
+ assert.deepEqual(await dashboard('delete_invite',{id:disposableId}),afterRemoval);
+ await asService();
+ await assert.rejects(value("select public.invitation_registration('pilot',$1)",[disposableToken]),/unavailable|invalid|expired/i);
 
  // Each entry point observes the same cap and does not issue a duplicate invite.
  await as('host');
@@ -278,6 +298,8 @@ try{
  await asService();
  assert.equal(await request('claim',submission),'sent');
  assert.equal(await request('claim',preview),'preview');
+ await as('admin','aal2');
+ assert.equal((await dashboard('snapshot')).requests.some(row=>row.id===preview.id),false);
  await db.exec('reset role;');
  await db.query('update auth.users set email_confirmed_at=null where id=$1',[roles.admin]);
  await as('admin','aal2');

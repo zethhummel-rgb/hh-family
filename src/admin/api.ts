@@ -28,6 +28,8 @@ export type DashboardSnapshot = {
   capacity: {used: number; total: number};
 };
 
+export type PilotRemoval = {action: 'dismiss_request' | 'delete_invite'; id: string; email: string};
+
 export async function getAdminStatus(adminClient: AdminClient): Promise<AdminStatus> {
   const {data, error} = await adminClient.rpc('hh_admin_status');
   if (error || typeof data?.is_admin !== 'boolean' || typeof data.requires_mfa !== 'boolean') {
@@ -36,9 +38,13 @@ export async function getAdminStatus(adminClient: AdminClient): Promise<AdminSta
   return data;
 }
 
-export async function getDashboard(adminClient: AdminClient): Promise<DashboardSnapshot> {
-  const {data, error} = await adminClient.rpc('hh_admin_dashboard', {action: 'snapshot'});
+export async function getDashboard(adminClient: AdminClient, removal?: PilotRemoval): Promise<DashboardSnapshot> {
+  const {data, error} = await adminClient.rpc('hh_admin_dashboard', removal
+    ? {action: removal.action, payload: {id: removal.id}}
+    : {action: 'snapshot'});
+  if (error?.message === 'This invitation has already been accepted') throw Error('This invitation was already accepted. Refresh to see its current status.');
   if (error || !Array.isArray(data?.requests) || !Array.isArray(data?.invitations) || !data.capacity) {
+    if (removal) throw Error('HH could not confirm the change. Try again.');
     throw Error('The dashboard could not be loaded. Refresh or sign in again.');
   }
   return data;

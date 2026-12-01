@@ -627,6 +627,12 @@ async function run(){
   const scenarios=process.env.HH_ADMIN_MENU_SCENARIOS?.split(',').map(scenario=>scenario.trim())??allScenarios;
   assert.ok(scenarios.every(scenario=>allScenarios.includes(scenario)),'Unknown admin menu browser scenario');
   for(const state of scenarios){
+   const pilotWrites=[];
+   let pilotRequests=[{id:'request-fixture',name:'Fixture applicant',email:'request@example.invalid',received_at:'2026-11-26T17:00:00Z',status:'preview'}];
+   let pilotInvitations=state==='authorized'?[
+    {id:'unused-invite',email:'unused@example.invalid',created_at:'2026-11-26T17:00:00Z',expires_at:'9999-01-01T00:00:00Z',used_at:null},
+    {id:'accepted-invite',email:'accepted@example.invalid',created_at:'2026-11-26T17:00:00Z',expires_at:'9999-01-01T00:00:00Z',used_at:'2026-11-27T17:00:00Z'},
+   ]:[];
    const releaseScenario=['admin-releases','admin-release-disconnected'].includes(state);
    const approved=releaseScenario||['authorized','authorized-visit','callback','signout','admin-notice-image','admin-palette-schedule','admin-mfa'].includes(state);
    const ratingMember=['rating-submit','rating-dismiss','rating-no-comment','rating-unquoted'].includes(state);
@@ -788,8 +794,17 @@ async function run(){
      dashboardChecks++;
      assert.ok(approved&&(state!=='admin-mfa'||mfaVerified),'Only verified admins can request dashboard data');
      assert.equal(req.headers().authorization,'Bearer '+fixtureSession.access_token);
-     assert.equal(req.postDataJSON()?.action,'snapshot');
-     data={requests:[{id:'request-fixture',name:'Fixture applicant',email:'request@example.invalid',received_at:'2026-11-26T17:00:00Z',status:'preview'}],invitations:[],capacity:{used:0,total:14}};
+     const {action,payload}=req.postDataJSON();
+     if(action==='delete_invite'){
+      assert.equal(payload.id,'unused-invite');
+      pilotInvitations=pilotInvitations.filter(row=>row.id!==payload.id);
+      pilotWrites.push(action);
+     }else if(action==='dismiss_request'){
+      assert.equal(payload.id,'request-fixture');
+      pilotRequests=pilotRequests.filter(row=>row.id!==payload.id);
+      pilotWrites.push(action);
+     }else assert.equal(action,'snapshot');
+     data={requests:pilotRequests,invitations:pilotInvitations,capacity:{used:pilotInvitations.length,total:14}};
     }
     else if(name==='hh_admin_releases'){
      assert.ok(releaseScenario,'Only the Releases tab loads candidate records');
@@ -926,6 +941,22 @@ async function run(){
       if(releaseScenario)await checkAdminReleases(page,state==='admin-releases',draftWrites,dispatchWrites,storageRequests,
        (status,error=null,updated_at=releaseRecord.updated_at)=>{releaseRecord={...releaseRecord,status,error,updated_at}});
       if(state==='authorized'){
+       const dismiss=page.getByRole('button',{name:'Dismiss request from Fixture applicant',exact:true});
+       await dismiss.click();
+       await page.getByRole('form',{name:'Dismiss join request?'}).getByRole('button',{name:'Cancel',exact:true}).click();
+       assert.equal(await dismiss.evaluate(el=>el===document.activeElement),true);
+       assert.deepEqual(pilotWrites,[]);
+       await dismiss.click();
+       await page.getByRole('form',{name:'Dismiss join request?'}).getByRole('button',{name:'Dismiss request',exact:true}).click();
+       await page.getByText('Join request dismissed.',{exact:true}).waitFor();
+       assert.equal(await dismiss.count(),0);
+       await page.getByRole('button',{name:'Invitations',exact:true}).click();
+       assert.equal(await page.getByRole('button',{name:'Delete invitation for accepted@example.invalid',exact:true}).count(),0);
+       await page.getByRole('button',{name:'Delete invitation for unused@example.invalid',exact:true}).click();
+       await page.getByRole('form',{name:'Delete invitation?'}).getByRole('button',{name:'Delete invitation',exact:true}).click();
+       await page.getByText('Invitation deleted.',{exact:true}).waitFor();
+       await page.getByText('1 of 14 pilot places reserved',{exact:true}).waitFor();
+       assert.deepEqual(pilotWrites,['dismiss_request','delete_invite']);
        await page.getByRole('button',{name:'App ratings',exact:true}).click();
        const ratingsSwitch=checked=>page.getByRole('switch',{name:'Show the rating pop-up',checked});
        await ratingsSwitch(false).click();
