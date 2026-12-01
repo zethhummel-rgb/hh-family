@@ -14,7 +14,7 @@ const backend=liveBuild?'https://njpdqiwrwgoothkstoql.supabase.co':'https://ybiz
 const currentVersion=fs.readFileSync('src/releaseVersion.ts','utf8').match(/^export const appReleaseVersion = '(V[0-9]+\.[0-9])';$/m)?.[1];
 assert.ok(currentVersion,'The fixture needs the current app release version');
 
-const user={id:'22222222-2222-4222-8222-222222222228',email:'admin-menu@example.invalid',aud:'authenticated',role:'authenticated',email_confirmed_at:'2026-01-01',user_metadata:{},app_metadata:{provider:'email'}};
+const user={id:'22222222-2222-4222-8222-222222222228',email:'admin-menu@example.invalid',aud:'authenticated',role:'authenticated',created_at:'2026-01-01T00:00:00Z',email_confirmed_at:'2026-01-01',user_metadata:{},app_metadata:{provider:'email'}};
 const home='11111111-1111-4111-8111-111111111118';
 const authLifetime=7*86400;
 const exp=Math.floor(Date.now()/1000)+authLifetime;
@@ -49,6 +49,8 @@ const noticeHistory=[
  {id:'33333333-3333-4333-8333-333333333342',kind:'notice',title:'Fictional service announcement',body:'The test service is available again.',
   published_at:'2026-11-26T17:00:00Z'},
 ];
+const signupTime='2026-11-28T17:00:00Z';
+const postSignupUpdate={...notices[1],title:'Update published after signup',published_at:'2026-11-29T17:00:00Z'};
 const festivePalettes={spring:'Spring Garden',summer:'Summer Shore',easter:'Easter',halloween:'Halloween',thanksgiving:'Thanksgiving',christmas:'Christmas'};
 const seasonalPaletteIds=['spring','summer','autumn','winter','easter','halloween','thanksgiving','christmas'];
 const releaseCandidate={id:'33333333-3333-4333-8333-333333333359',version:'V2.4',commit_sha:'a'.repeat(40),artifact_run_id:'1201',artifact_sha256:'b'.repeat(64),
@@ -341,12 +343,15 @@ async function checkAdminPaletteSchedule(page,paletteWrites){
 
 async function checkMemberNoticeHistory(page,historyRequests){
  const {release_version:version,image_alt:alt}=noticeHistory[0];
- const popup=page.getByRole('dialog',{name:`${version} · App update`,exact:true});
  const title=`${version} · ${alt}`;
- await popup.getByRole('img',{name:alt,exact:true}).waitFor();
- await checkArtworkOnlyPopup(popup);
- await popup.getByRole('button',{name:'Got it',exact:true}).click();
- await popup.waitFor({state:'detached'});
+ const newerPopup=page.getByRole('dialog',{name:'App update',exact:true});
+ await newerPopup.getByText(postSignupUpdate.title,{exact:true}).waitFor();
+ await newerPopup.getByRole('button',{name:'Got it',exact:true}).click();
+ const announcement=page.getByRole('dialog',{name:'Notice',exact:true});
+ await announcement.getByText(noticeHistory[1].title,{exact:true}).waitFor();
+ await announcement.getByRole('button',{name:'Got it',exact:true}).click();
+ await announcement.waitFor({state:'detached'});
+ assert.equal(await page.getByRole('dialog',{name:/App update$/}).count(),0,'Updates from before signup never open as pop-ups');
  assert.equal(historyRequests.length,0,'The history is loaded when requested');
  await page.setViewportSize({width:320,height:650});
  const nav=page.getByRole('navigation',{name:'Main navigation'});
@@ -364,8 +369,8 @@ async function checkMemberNoticeHistory(page,historyRequests){
  await openHistory.click();
  const history=page.getByRole('dialog',{name:'Notices & updates',exact:true});
  await history.getByText(`App version on this device ${currentVersion}`,{exact:true}).waitFor();
- const dismissed=history.getByText(title,{exact:true});
- await dismissed.click();
+ const olderUpdate=history.getByText(title,{exact:true});
+ await olderUpdate.click();
  await history.getByRole('img',{name:alt,exact:true}).waitFor();
  const loadEarlier=history.getByRole('button',{name:'Load earlier posts',exact:true});
  await loadEarlier.click();
@@ -376,8 +381,8 @@ async function checkMemberNoticeHistory(page,historyRequests){
   {before_published_at:null,before_id:null},
   {before_published_at:noticeHistory[0].published_at,before_id:noticeHistory[0].id},
  ]);
- assert.equal(await dismissed.count(),1,
-  'Loading earlier pages preserves already-dismissed updates in history');
+ assert.equal(await olderUpdate.count(),1,
+  'Loading earlier pages preserves the pre-signup update in history');
  assert.equal(await history.getByRole('button',{name:'Back to Settings',exact:true}).count(),0);
  await page.keyboard.press('Escape');
  await history.waitFor({state:'detached'});
@@ -633,6 +638,7 @@ async function run(){
    await context.route('**/*',route=>new URL(route.request().url()).origin===localOrigin?route.continue():route.abort('blockedbyclient'));
    await context.routeWebSocket('**/*',socket=>socket.close());
    await context.addInitScript(redirectFixtureAPI,backend);
+   const accountSession=state==='member-notice-history'?{...session,user:{...user,created_at:signupTime}}:session;
    await context.addInitScript(({session,key,state,rememberedAuthKey,namespace})=>{
     if(sessionStorage.getItem('admin-menu-fixture'))return;
     if(state==='authorized-visit'){
@@ -642,12 +648,12 @@ async function run(){
     }else if(state!=='signed-out')localStorage.setItem(rememberedAuthKey,JSON.stringify(session));
     localStorage.setItem(key,'sage');
     sessionStorage.setItem('admin-menu-fixture','1');
-   },{session,key:basePaletteKey,state,rememberedAuthKey,namespace});
+   },{session:accountSession,key:basePaletteKey,state,rememberedAuthKey,namespace});
    const {promise:adminCheck,resolve:checked}=Promise.withResolvers();
    const {promise:waitToReply,resolve:reply}=Promise.withResolvers();
    let activeSeasons=state==='member-palettes'?seasonalPaletteIds:['spring','spring','unknown'];
    const initialNotices={'rating-submit':notices.slice(0,1),'rating-dismiss':[],'rating-no-comment':[],'rating-unquoted':[],'member-palettes':[],'member-images':imageNotices,
-    'member-notice-history':noticeHistory.slice(0,1)};
+    'member-notice-history':[postSignupUpdate,...noticeHistory]};
    let publishedNotices=initialNotices[state]??notices;
    const acknowledgedNotices=new Set();
    let ratingComplete=false;

@@ -72,7 +72,11 @@ export function useMemberContent(userId:string,enabled:boolean){
      const end=Date.parse(data?.palette_expiries?.[id]);
      if(Number.isFinite(end))expiries[id]=end;
     }
-    setSnapshot({client,userId,requestedAt,content:{notices,acknowledgedNoticeIds,seasons,expiries,ratingEligible:data?.rating_eligible===true}});
+    const accountCreatedAt=Date.parse(auth.session.user.created_at);
+    const popupNotices=Number.isFinite(accountCreatedAt)
+     ?notices.filter((notice:MemberNotice)=>notice.kind!=='update'||Date.parse(notice.published_at)>=accountCreatedAt)
+     :notices;
+    setSnapshot({client,userId,requestedAt,content:{notices:popupNotices,acknowledgedNoticeIds,seasons,expiries,ratingEligible:data?.rating_eligible===true}});
     const localDismissals=new Set(readDismissals(userId)),synced=new Set(acknowledgedNoticeIds);
     const pending=notices.filter((notice:MemberNotice)=>localDismissals.has(notice.id)&&!synced.has(notice.id)).slice(0,50);
     void saveNoticeDismissals(client,userId,pending.map((notice:MemberNotice)=>notice.id));
