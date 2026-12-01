@@ -99,15 +99,16 @@ async function run() {
         await page.screenshot({path: path.join(out, 'public-home-first-' + width + '.png')});
         await page.screenshot({path: path.join(out, 'public-home-' + width + '.png'), fullPage: true});
       }
-      const syncLink = page.locator('.hero').getByRole('link', {name: 'Using Google Calendar with HH'});
+      const syncLink = page.locator('.hero').getByRole('link', {name: 'See calendar connections'});
       assert.equal(await syncLink.getAttribute('href'), '#google');
       if (width === 390) {
         await syncLink.click();
         await page.waitForURL(app + 'home.html#google');
-        assert.match(await page.locator('#google').innerText(), /connect a dedicated Google calendar to see a copy of your HH plans/);
-        await page.getByRole('link', {name: 'Read about Google access and privacy'}).click();
-        await page.waitForURL(app + 'privacy.html#google-calendar');
-        await page.locator('#google-calendar').waitFor();
+        const providers = page.getByRole('list', {name: 'Compatible calendars'});
+        assert.match(await providers.innerText(), /Google Calendar[^]*Microsoft Outlook/);
+        await page.getByRole('link', {name: 'Calendar sharing and privacy'}).click();
+        await page.waitForURL(app + 'privacy.html#calendar-sharing');
+        await page.locator('#calendar-sharing').waitFor();
         await page.goto(app + 'home.html');
       }
 

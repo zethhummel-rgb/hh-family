@@ -1,1 +1,1 @@
-New members start with future update pop-ups. Earlier updates stay available in Notices & updates.
+Connect Google Calendar or a personal Outlook calendar in Settings → Calendar. Add, edit, or delete supported events in either app. See your sync status and manage each connection in one place.

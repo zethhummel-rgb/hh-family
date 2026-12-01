@@ -479,3 +479,11 @@ h1, h2, h3 { margin: 0; font-family: var(--serif); color: var(--heading); }
   font: 600 .69rem/1.2 system-ui, sans-serif;
   letter-spacing: .06em;
 }
+
+.calendar-integrations{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;max-width:700px;margin:18px 0;padding:0;list-style:none}
+.calendar-integrations li{display:flex;align-items:center;gap:12px;min-width:0;padding:14px;border:1px solid #c9d5c4;border-radius:13px;background:#fbfcf9}
+.calendar-integrations strong,.calendar-integrations small{display:block}
+.calendar-integrations small{margin-top:3px;line-height:1.5}
+.calendar-integration-icon{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:10px;background:#e7eee2;color:#3d5b46}
+.calendar-integration-icon::before{content:"";width:16px;height:15px;border:1.5px solid currentColor;border-radius:3px;background:linear-gradient(currentColor,currentColor) 0 4px/100% 1px no-repeat}
+@media(max-width:560px){.calendar-integrations{grid-template-columns:1fr}}
