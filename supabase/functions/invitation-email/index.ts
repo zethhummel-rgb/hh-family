@@ -9,6 +9,7 @@ const appAddress=isTestProject?'https://test.hhfamily.ca':productionProject?'htt
 export const invitationApp=appAddress?appAddress+'/':APP;
 const ORIGIN=new URL(APP).origin,FROM=Deno.env.get('HH_EMAIL_FROM')||'hummelhomeapp@gmail.com';
 const PASSWORD=(Deno.env.get('HH_EMAIL_APP_PASSWORD')||'').replaceAll(' ','');
+const resendKey=productionProject ? Deno.env.get('HH_LIVE_RESEND_API_KEY')?.trim() : undefined;
 const admin=createClient(backend,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false,autoRefreshToken:false}});
 const safeErrors=new Set(['Sign in with a confirmed account to send invitations','Choose a valid invitation','This invitation is unavailable, expired, or not yours to send','Invitation email limit reached. Share the link or try again later','This address has received several invitations. Share the link or try again later','Email sending is busy. Share the link or try again later']);
 async function service(action:string,payload:Record<string,unknown>){const r=await admin.rpc('invitation_mail_service',{action,payload});if(r.error)throw Error(safeErrors.has(r.error.message)?r.error.message:'Invitation email storage is unavailable. Share the link or try again later.');return r.data}
@@ -28,7 +29,7 @@ Deno.serve(async(req:Request)=>{
   const actorId=user.data.user.id;
   const raw=await req.text();if(raw.length>2048)return json({error:'Choose a valid invitation'},400);
   let body;try{body=JSON.parse(raw)}catch{return json({error:'Choose a valid invitation'},400)}
-  const configured=!isTestProject&&validMailAddress(FROM)&&PASSWORD.length===16;
+  const configured=Boolean(resendKey)||(!isTestProject&&validMailAddress(FROM)&&PASSWORD.length===16);
   if(body?.action==='status')return json({configured});
   if(body?.action!=='send'||!['family','pilot'].includes(body.kind)||typeof body.token!=='string'||!/^[a-f0-9]{64}$/.test(body.token))return json({error:'Choose a valid invitation'},400);
   deliveryActor={actorId};
@@ -49,8 +50,21 @@ Deno.serve(async(req:Request)=>{
   if(record.status!=='claimed'||typeof record.claimId!=='string')throw Error('Invitation email storage is unavailable. Share the link or try again later.');
   claimId=record.claimId;
   const message=invitationMessage({kind:body.kind as InviteKind,token:body.token,email:record.email,deliveryId:record.deliveryId,senderName:record.senderName,householdName:record.householdName,expiresAt:record.expiresAt},invitationApp);
-  await sendGmail({from:FROM,to:record.email,password:PASSWORD,deliveryId:record.deliveryId,...message});
-  try{await service('finish',{...deliveryActor,claimId,status:'sent'})}catch{/* Gmail accepted the email. Do not invite an automatic resend. */}
+  if(resendKey){
+   const response=await fetch('https://api.resend.com/emails',{
+    method:'POST',redirect:'error',signal:AbortSignal.timeout(12_000),
+    headers:{
+     Authorization:`Bearer ${resendKey}`,
+     'Content-Type':'application/json',
+     'Idempotency-Key':`hh-live-invite/${record.deliveryId}`,
+    },
+    body:JSON.stringify({from:'HH Family <notifications@hhfamily.ca>',to:[record.email],...message}),
+   });
+   if(!response.ok)throw Error('Resend did not accept the invitation.');
+  }else{
+   await sendGmail({from:FROM,to:record.email,password:PASSWORD,deliveryId:record.deliveryId,...message});
+  }
+  try{await service('finish',{...deliveryActor,claimId,status:'sent'})}catch{/* The provider accepted the email. Avoid an automatic resend. */}
   return json({sent:true});
  }catch(error){
   if(claimId&&deliveryActor)try{await service('finish',{...deliveryActor,claimId,status:'failed'})}catch{}

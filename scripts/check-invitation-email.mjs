@@ -35,17 +35,22 @@ let connected=false;await assert.rejects(smtp.sendGmail({...settings,to:'x\r\nBc
 let timeoutClosed=false;await assert.rejects(smtp.sendGmail(settings,async()=>({read:()=>new Promise(()=>{}),write:async()=>1,close(){timeoutClosed=true}}),5),/timed out/);assert.equal(timeoutClosed,true);
 let lateClosed=false;await assert.rejects(smtp.sendGmail(settings,()=>new Promise(resolve=>setTimeout(()=>resolve({close(){lateClosed=true}}),10)),1));await new Promise(resolve=>setTimeout(resolve,15));assert.equal(lateClosed,true);
 
-function server({project='https://backend.invalid',configured=true,user=true,claim={status:'claimed',claimId:id,deliveryId:id,email:invite.email,senderName:'Host',householdName:'Home',expiresAt:invite.expiresAt},sendError=null,finishError=false,claimError=null,jwtClaims={sub:id,aal:'aal1'},claimsError=null}={}){
- let handler;const calls=[],sent=[];const env={APP_URL:app,SUPABASE_URL:project,SUPABASE_SERVICE_ROLE_KEY:'synthetic-private-key',...(configured?{HH_EMAIL_APP_PASSWORD:'abcd efgh ijkl mnop'}:{})};
+function server({project='https://backend.invalid',configured=true,user=true,claim={status:'claimed',claimId:id,deliveryId:id,email:invite.email,senderName:'Host',householdName:'Home',expiresAt:invite.expiresAt},sendError=null,finishError=false,claimError=null,jwtClaims={sub:id,aal:'aal1'},claimsError=null,resendKey='',resendStatus=200}={}){
+ let handler;const calls=[],sent=[],resend=[];
+ const env={APP_URL:app,SUPABASE_URL:project,SUPABASE_SERVICE_ROLE_KEY:'synthetic-private-key',
+  HH_LIVE_RESEND_API_KEY:resendKey,...(configured?{HH_EMAIL_APP_PASSWORD:'abcd efgh ijkl mnop'}:{})};
  const {invitationApp}=compile('supabase/functions/invitation-email/index.ts',{
   'npm:@supabase/supabase-js@2.118.0':{createClient:()=>({auth:{
    getUser:async()=>({data:{user:user?{id}:null},error:null}),
    getClaims:async bearer=>{assert.equal(bearer,'session');return {data:jwtClaims?{claims:jwtClaims}:null,error:claimsError}},
   },rpc:async(name,args)=>{calls.push({name,...args});return{data:args.action==='claim'?claim:{updated:true},error:args.action==='claim'?claimError:finishError?{message:'private failure'}:null}}})},
   './message.ts':message,'./smtp.ts':{sendGmail:async value=>{sent.push(value);if(sendError)throw sendError}}
- },{Deno:{env:{get:key=>env[key]},serve:fn=>{handler=fn}}});
+ },{
+  Deno:{env:{get:key=>env[key]},serve:fn=>{handler=fn}},
+  AbortSignal,fetch:async(url,options)=>{resend.push({url,...options});return new Response(null,{status:resendStatus})},
+ });
  const request=async(body={action:'send',kind:'family',token},{origin='https://example.invalid',auth='Bearer session',method='POST'}={})=>handler(new Request(app,{method,headers:{Origin:origin,...(auth?{Authorization:auth}:{}),'Content-Type':'application/json'},...(method==='POST'?{body:typeof body==='string'?body:JSON.stringify(body)}:{})}));
- return{calls,sent,request,invitationApp};
+ return{calls,sent,resend,request,invitationApp};
 }
 const testServer=server({project:'https://ybizqfghnplcxlmlhvyn.supabase.co'});
 for(const [kind,param] of [['family','invite'],['pilot','pilot']]){
@@ -65,6 +70,26 @@ for(const setup of [{},{jwtClaims:{sub:'different-user',aal:'aal2'}},{jwtClaims:
  assert.equal(denied.sent.length,0);
 }
 const elevated={jwtClaims:{sub:id,aal:'aal2'}};
+const liveOptions={...elevated,project:'https://njpdqiwrwgoothkstoql.supabase.co',resendKey:'synthetic-live-resend'};
+const liveOrigin={origin:'https://app.hhfamily.ca'};
+for(const [requestBody,parameter] of [[dashboardInvite,'pilot'],[{action:'send',kind:'family',token},'invite']]){
+ const liveMail=server(liveOptions);
+ assert.equal((await liveMail.request(requestBody,liveOrigin)).status,200);
+ assert.equal(liveMail.sent.length,0);
+ assert.equal(liveMail.resend[0].url,'https://api.resend.com/emails');
+ assert.equal(liveMail.resend[0].headers['Idempotency-Key'],'hh-live-invite/'+id);
+ const outgoing=JSON.parse(liveMail.resend[0].body);
+ assert.deepEqual(outgoing.to,[invite.email]);
+ assert.equal(outgoing.from,'HH Family <notifications@hhfamily.ca>');
+ assert.ok(outgoing.text.includes('https://app.hhfamily.ca/?'+parameter+'='+token));
+}
+const deniedLiveMail=server({...liveOptions,jwtClaims:{sub:id,aal:'aal1'}});
+assert.equal((await deniedLiveMail.request(dashboardInvite,liveOrigin)).status,403);
+assert.equal(deniedLiveMail.resend.length,0);
+const failedLiveMail=server({...liveOptions,resendStatus:503});
+assert.equal((await failedLiveMail.request(dashboardInvite,liveOrigin)).status,400);
+assert.equal(failedLiveMail.sent.length,0);
+assert.equal(failedLiveMail.calls[1].payload.status,'failed');
 const dashboardTestServer=server({project:'https://ybizqfghnplcxlmlhvyn.supabase.co',...elevated});
 assert.equal((await dashboardTestServer.request(dashboardInvite,{origin:'https://test.hhfamily.ca'})).status,409);
 assert.equal(dashboardTestServer.calls.length,0);
