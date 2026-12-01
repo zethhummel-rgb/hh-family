@@ -34,3 +34,31 @@
 .calendar-finish-dialog .settings-calendar-card{padding:0;margin:0;border:0;background:transparent}
 .calendar-setup-picker .calendar-sync-consent,.google-calendar-sync-picker .calendar-sync-consent{display:flex;gap:9px;align-items:flex-start}
 .calendar-sync-consent input{width:auto;margin:4px 0 0}
+
+.settings-calendar-card + .settings-calendar-card{margin-top:12px}
+.calendar-provider-heading{display:flex;align-items:center;gap:11px;margin-bottom:13px}
+.calendar-provider-heading h3{margin:0;font-weight:650}
+.calendar-provider-icon{display:grid;place-items:center;flex-shrink:0;width:37px;height:37px;border-radius:11px;background:var(--theme-tint,#f4e4ec);color:var(--teal)}
+.calendar-provider-lede{margin:0 0 10px;color:var(--muted);font-size:13px;line-height:1.55}
+.calendar-provider-lede strong{color:var(--ink)}
+.calendar-setup-options .calendar-provider-lede{margin:0}
+.settings-calendar-card .calendar-sync-summary{display:flex;align-items:center;gap:11px;margin:0;padding:11px 12px;border:1px solid var(--line);border-radius:11px;background:color-mix(in srgb,var(--theme-tint,#f4e4ec) 36%,transparent);color:var(--ink);line-height:1.45}
+.calendar-sync-summary svg{flex-shrink:0;color:var(--teal)}
+.calendar-sync-summary strong,.calendar-sync-summary small{display:block;overflow-wrap:anywhere}
+.calendar-sync-summary strong{font-size:13px}.calendar-sync-summary small{color:var(--muted);font-size:12px}
+.settings-calendar-card .calendar-provider-status{margin:9px 0 0;font-size:12px}
+.calendar-provider-status i{flex-shrink:0}
+.calendar-provider-actions{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:11px}
+.settings-calendar-card .calendar-provider-actions .button,.settings-calendar-card .calendar-enable-sync .button{margin:0;min-height:44px}
+.calendar-action-status,.calendar-enable-sync p,.calendar-connection-help p{font-size:12px;line-height:1.6;color:var(--muted)}
+.calendar-enable-sync{margin-top:13px}.calendar-enable-sync p{margin:0 0 8px}
+.calendar-connection-options,.calendar-connection-help{border-top:1px solid var(--line);margin-top:12px}
+.calendar-connection-options summary,.calendar-connection-help summary{display:flex;align-items:center;gap:6px;min-height:44px;color:var(--teal);cursor:pointer;font-size:13px;list-style:none}
+.calendar-connection-options summary::-webkit-details-marker,.calendar-connection-help summary::-webkit-details-marker{display:none}
+.calendar-connection-help summary::after{content:"+";font-size:15px}
+.calendar-connection-help[open] summary::after{content:"−"}
+.calendar-connection-options[open] summary svg{transform:rotate(180deg)}
+.calendar-connection-options>div{display:grid}
+.calendar-connection-options>div>*{display:flex;align-items:center;min-height:44px;padding:6px 0;text-align:left;color:var(--teal);border-top:1px solid var(--line);font-size:13px}
+.calendar-connection-help p,.calendar-connection-help a{margin:0 0 9px}
+.calendar-connection-help a{display:inline-block;color:var(--teal);font-size:12px}

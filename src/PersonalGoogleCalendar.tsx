@@ -2,6 +2,7 @@ import {useEffect,useId,useState} from 'react';
 import {googleRequest} from './calendarData';
 import {completePersonalCalendarReturn} from './personalCalendarReturn';
 import CalendarSetupChoices from './CalendarSetupChoices';
+import {CalendarConnectionOptions,CalendarProviderHeading,CalendarSyncSummary} from './CalendarConnectionCard';
 
 type Connection={
  configured:boolean;available:boolean;twoWayAvailable?:boolean;usesExistingCopy:boolean;connected:boolean;
@@ -85,13 +86,12 @@ export default function PersonalGoogleCalendar({householdId,userId,returnResult,
  }
  if(connection?.usesExistingCopy)return null;
  return <div className="settings-detail-card settings-calendar-card">
-  <h3>My Google Calendar</h3>
-  {(connection&&!connection.twoWayAvailable||connection?.connected)&&!connection?.choices&&<p>{connection?.existingSource?
-   <><strong>{connection.calendarName}</strong> · Syncing both ways</>:connection?.twoWay?.enabled?
-   'Edits and deletions to one-time events and supported repeating events sync both ways. This also works in Outlook when it shows the connected Google calendar.':
-   connection?.connected?'Find the calendar HH created under My calendars in Google Calendar.':
-   'See your household’s HH events on your connected Google calendar.'}</p>}
-  {connection?.connected&&!connection.choices&&<span className="settings-connection"><i className="connected"/>{labels[connection.status]}</span>}
+  <CalendarProviderHeading provider="Google"/>
+  {connection?.connected&&!connection.choices&&<>
+   <CalendarSyncSummary destination={connection.calendarName||"HH calendar in Google"} twoWay={Boolean(connection.twoWay?.enabled)}/>
+   <span className="settings-connection calendar-provider-status"><i className={connection.status==='up_to_date'?'connected':''}/>{labels[connection.status]}</span>
+  </>}
+  {connection&&!connection.connected&&!connection.twoWayAvailable&&!connection.choices&&<p>See a copy of your HH events in Google Calendar.</p>}
   {(busy||notice)&&<p role="status">{busy?'Working on your Google connection…':notice}</p>}
   {error&&<p className="error" role="alert">{error}</p>}
   {!connection&&!error&&!busy&&<p role="status">Loading your Google connection…</p>}
@@ -111,26 +111,30 @@ export default function PersonalGoogleCalendar({householdId,userId,returnResult,
    <button type="submit" className="button primary wide" disabled={busy||!selected||!share}>Start two-way sync</button>
    <button type="button" className="text-button" disabled={busy} onClick={()=>void finishExisting(true)}>Cancel Google connection</button>
   </form>}
-  {connection?.configured&&connection.available&&!confirmDisconnect&&!connection.choices&&!(onSetupComplete&&connection.connected)&&(
-   connection.twoWayAvailable&&!connection.connected?
+  {connection?.configured&&connection.available&&!connection.connected&&!connection.choices&&(
+   connection.twoWayAvailable?
     <CalendarSetupChoices disabled={busy} onChoose={calendar=>void connect(calendar==='new'?'two_way_copy_start':'existing_start')}/>:
-    <button type="button" className="button soft wide" disabled={busy} onClick={()=>void connect(connection.existingSource?'existing_start':'start')}>
-     {connection.connected?'Reconnect my Google Calendar':'Connect my Google Calendar'}
-    </button>
+    <button type="button" className="button soft wide" disabled={busy} onClick={()=>void connect('start')}>Connect Google Calendar</button>
   )}
-  {connection?.twoWayAvailable&&<a className="text-button" href="./privacy.html#google-calendar" target="_blank" rel="noopener noreferrer">How HH uses Google Calendar data</a>}
-  {connection?.connected&&connection.twoWay&&!confirmDisconnect&&!connection.choices&&!onSetupComplete&&<div className="settings-calendar-sync">
-   {connection.twoWay.enabled?<>
-    <p role="status">{connection.twoWay.ready?'Two-way sync is on.':'Preparing two-way sync…'}</p>
-    <button type="button" className="button soft" disabled={busy} onClick={()=>void updateTwoWay()}>Sync now</button>{' '}
-    {!connection.existingSource&&<button type="button" className="text-button" disabled={busy} onClick={()=>void updateTwoWay(false)}>Turn off two-way sync</button>}
-   </>:<>
-    <p>Changes from this Google calendar can update or remove shared HH events. Eligible events added in Google can also appear on Outlook calendars connected to your HH household.</p>
+  {connection?.connected&&!confirmDisconnect&&!connection.choices&&!onSetupComplete&&<>
+   <div className="calendar-provider-actions">
+    {connection.status==='reconnect'?
+     <button type="button" className="button soft" disabled={busy} onClick={()=>void connect(connection.existingSource?'existing_start':'start')}>Reconnect my Google Calendar</button>:
+     connection.twoWay?.enabled&&<button type="button" className="button soft" disabled={busy} onClick={()=>void updateTwoWay()}>Sync now</button>}
+    {connection.twoWay?.enabled&&<span className="calendar-action-status" role="status">{connection.twoWay.ready?'Two-way sync is on.':'Preparing two-way sync…'}</span>}
+   </div>
+   {connection.twoWay&&!connection.twoWay.enabled&&<div className="calendar-enable-sync">
+    <p>Eligible changes from Google can update shared HH events and appear on connected Outlook calendars.</p>
     <button type="button" className="button soft" disabled={busy} onClick={()=>void updateTwoWay(true)}>Enable two-way sync</button>
-   </>}
-  </div>}
-  {connection?.connected&&!confirmDisconnect&&!connection.choices&&!onSetupComplete&&<button type="button" className="text-button" disabled={busy} onClick={()=>setConfirmDisconnect(true)}>Disconnect my Google Calendar</button>}
-  {confirmDisconnect&&<div>
+   </div>}
+   <CalendarConnectionOptions>
+    {connection.status!=='reconnect'&&<button type="button" disabled={busy} onClick={()=>void connect(connection.existingSource?'existing_start':'start')}>Reconnect my Google Calendar</button>}
+    {connection.twoWay?.enabled&&!connection.existingSource&&<button type="button" disabled={busy} onClick={()=>void updateTwoWay(false)}>Turn off two-way sync</button>}
+    {connection.twoWayAvailable&&<a href="./privacy.html#google-calendar" target="_blank" rel="noopener noreferrer">How HH uses Google Calendar data</a>}
+    <button type="button" disabled={busy} onClick={()=>setConfirmDisconnect(true)}>Disconnect my Google Calendar</button>
+   </CalendarConnectionOptions>
+  </>}
+  {confirmDisconnect&&<div className="calendar-enable-sync">
    <p>{connection?.existingSource?'Events already copied between HH and Google will stay in both calendars.':'Your copy will stop updating. You can remove the old calendar in Google Calendar.'}</p>
    <button type="button" className="button soft" disabled={busy} onClick={disconnect}>Disconnect</button>{' '}
    <button type="button" className="text-button" disabled={busy} onClick={()=>setConfirmDisconnect(false)}>Cancel</button>

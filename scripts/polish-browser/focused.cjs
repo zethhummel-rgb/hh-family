@@ -189,11 +189,14 @@ let managedHomes=[
  await page.getByText('Preparing two-way sync…',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Sync now',exact:true}).click();
  await page.getByText('Two-way sync is on.',{exact:true}).waitFor();
+ const connectionOptions=page.getByText('Connection options',{exact:true});
+ await connectionOptions.click();
  await page.getByRole('button',{name:'Turn off two-way sync',exact:true}).click();
  await page.getByRole('button',{name:'Enable two-way sync',exact:true}).waitFor();
  await page.getByRole('button',{name:'Disconnect my Google Calendar',exact:true}).click();
  await page.getByRole('button',{name:'Cancel',exact:true}).click();
  assert(personalCalendarConnected);
+ await connectionOptions.click();
  await page.getByRole('button',{name:'Disconnect my Google Calendar',exact:true}).click();
  await page.getByRole('button',{name:'Disconnect',exact:true}).click();
  await page.getByText('Google Calendar disconnected.',{exact:true}).waitFor();

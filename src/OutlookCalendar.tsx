@@ -3,6 +3,7 @@ import {ArrowRight,RefreshCw} from 'lucide-react';
 import {authenticatedCalendarRequest} from './calendarAuth';
 import {completeOutlookReturn} from './outlookCalendarReturn';
 import {supabase} from './supabase';
+import {CalendarConnectionOptions,CalendarProviderHeading,CalendarSyncSummary} from './CalendarConnectionCard';
 
 type Choice={id:string;name:string};
 type Status={available:boolean;active?:boolean;calendarName?:string;syncedAt?:string;calendars?:Choice[];importEvents?:boolean;
@@ -74,7 +75,7 @@ export default function OutlookCalendar({householdId,userId,returned,onSetupComp
  const familyCalendars=choices?.filter(choice=>choice.name.trim().toLowerCase()==='hh family')??[];
  const destination=choices?.find(choice=>choice.id===selected);
  return <div className="settings-detail-card settings-calendar-card outlook-calendar-card">
-  <h3>Outlook Calendar</h3>
+  <CalendarProviderHeading provider="Outlook"/>
   {choices?<div className="calendar-setup-picker">
    <p className="settings-connection"><i className="connected"/>Signed in to Microsoft</p>
    <form onSubmit={event=>{event.preventDefault();if(destination&&share)void run('connect',{calendarId:destination.id,importEvents:true,acknowledgeShared:share})}}>
@@ -97,17 +98,29 @@ export default function OutlookCalendar({householdId,userId,returned,onSetupComp
    </form>
    <button type="button" className="text-button" disabled={busy} onClick={()=>void run('cancel_picker')}>Cancel Outlook setup</button>
   </div>:<>
-   {status.active?<p><strong>{status.calendarName}</strong> · {status.importEvents?'Syncing both ways':'Sharing HH events'}<br/>Find it in Outlook under My calendars.</p>:
+   {status.active?<>
+    <CalendarSyncSummary destination={status.calendarName||"HH calendar in Outlook"} twoWay={Boolean(status.importEvents)}/>
+    {status.syncedAt&&<p className="settings-connection calendar-provider-status"><i className={status.problem?'':'connected'}/>Last synced {new Date(status.syncedAt).toLocaleString()}</p>}
+   </>:<>
+    <p className="calendar-provider-lede"><strong>Two-way sync.</strong> Add, edit, or delete events in either app.</p>
     <button type="button" className="calendar-setup-option" aria-labelledby={pickerId+'-title'} aria-describedby={pickerId+'-help'} disabled={busy} onClick={()=>void run('authorize')}>
-     <RefreshCw size={19} aria-hidden="true"/><span><strong id={pickerId+'-title'}>Use both HH and Outlook</strong><small id={pickerId+'-help'}>Add, edit, or delete events in either app. Choose a calendar after signing in.</small></span><ArrowRight size={17} aria-hidden="true"/>
-    </button>}
-   <p className="settings-caption">One-time events and standard daily, weekly, monthly and yearly repeats can sync. Private events, meetings and custom repeat patterns stay in their original calendar.</p>
-   {status.syncedAt&&status.active&&<p className="settings-caption">Last synced {new Date(status.syncedAt).toLocaleString()}</p>}
+     <RefreshCw size={19} aria-hidden="true"/><span><strong id={pickerId+'-title'}>Use both HH and Outlook</strong><small id={pickerId+'-help'}>Create or choose an Outlook calendar after signing in.</small></span><ArrowRight size={17} aria-hidden="true"/>
+    </button>
+   </>}
    {status.problem&&<p role="status">{problems[status.problem]}</p>}
-   {status.active&&!onSetupComplete&&status.problem!=='reconnect'&&<button type="button" className="button soft wide" disabled={busy} onClick={()=>void run('sync')}>{busy?'Working…':'Sync now'}</button>}
-   {status.active&&!onSetupComplete&&(status.problem==='reconnect'||!status.importEvents)&&<button type="button" className="button soft wide" disabled={busy}
-    onClick={()=>void run('authorize')}>{status.problem==='reconnect'?'Reconnect Outlook':'Enable two-way Outlook sync'}</button>}
-   {status.active&&!onSetupComplete&&<button type="button" className="text-button" disabled={busy} onClick={()=>void run('disconnect')}>Disconnect Outlook</button>}
+   {status.active&&!onSetupComplete&&<>
+    <div className="calendar-provider-actions">
+     {status.problem!=='reconnect'&&<button type="button" className="button soft" disabled={busy} onClick={()=>void run('sync')}>{busy?'Working…':'Sync now'}</button>}
+     {(status.problem==='reconnect'||!status.importEvents)&&<button type="button" className="button soft" disabled={busy}
+      onClick={()=>void run('authorize')}>{status.problem==='reconnect'?'Reconnect Outlook':'Enable two-way Outlook sync'}</button>}
+    </div>
+    <CalendarConnectionOptions>
+     <button type="button" disabled={busy} onClick={()=>void run('disconnect')}>Disconnect Outlook</button>
+    </CalendarConnectionOptions>
+   </>}
+   {!onSetupComplete&&<details className="calendar-connection-help"><summary>Which events sync?</summary>
+    <p>One-time events and standard daily, weekly, monthly and yearly repeats can sync. Private events, meetings and custom repeat patterns stay in their original calendar.</p>
+   </details>}
   </>}
   {error&&<p role="alert" className="error">{error}</p>}
   {notice&&<p role="status">{notice}</p>}
