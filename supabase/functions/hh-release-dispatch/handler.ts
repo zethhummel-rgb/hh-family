@@ -83,12 +83,13 @@ export function makeReleaseHandler(config: ReleaseConfig, services: ReleaseServi
       if (typeof body.worker_action !== 'string' || !workerActions.has(body.worker_action) || !isObject(body.payload)) {
         return json({error: 'Unsupported release worker step.'}, 400);
       }
+      if (body.worker_action === 'verified' && !await services.verify(body.payload)) {
+        return json({error: 'The published live HH build could not be verified.'}, 503);
+      }
       try {
-        if (body.worker_action === 'verified' && !await services.verify(body.payload)) {
-          return json({error: 'The published live HH build could not be verified.'}, 409);
-        }
         return json(await services.worker(body.worker_action, body.payload));
       } catch {
+        console.warn('HH release database step rejected', {action: body.worker_action});
         return json({error: 'The release worker could not save this step.'}, 409);
       }
     }
@@ -138,23 +139,45 @@ export function makeReleaseHandler(config: ReleaseConfig, services: ReleaseServi
   };
 }
 
-export async function verifyLiveRelease(payload: Record<string, unknown>, send = fetch) {
+const pause = (milliseconds: number) => new Promise<void>(resolve => setTimeout(resolve, milliseconds));
+
+export async function verifyLiveRelease(payload: Record<string, unknown>, send = fetch, wait = pause) {
   const {id, version, commit_sha} = payload;
   if (typeof id !== 'string' || !uuid.test(id) || typeof version !== 'string' || !versionTag.test(version)
     || typeof commit_sha !== 'string' || !commitSha.test(commit_sha)) return false;
   async function checkSite(base: string, requireHeader: boolean) {
     const url = new URL('hh-release.json', base);
     url.searchParams.set('check', crypto.randomUUID());
-    const response = await send(url, {
-      redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(8_000),
-      headers: {'Accept': 'application/json', 'Cache-Control': 'no-cache'},
-    });
-    if (!response.ok || (requireHeader && !/(^|[,\s])noindex([,\s]|$)/i.test(response.headers.get('X-Robots-Tag') ?? ''))) return false;
-    const marker: unknown = await response.json().catch(() => null);
-    return isObject(marker) && marker.target === 'live' && marker.repository === releaseRepository
-      && marker.id === id && marker.version === version && marker.commit_sha === commit_sha;
+    try {
+      const response = await send(url, {
+        redirect: 'error', signal: AbortSignal.timeout(3_500),
+        headers: {'Accept': 'application/json', 'Cache-Control': 'no-cache'},
+      });
+      if (!response.ok) return `HTTP ${response.status}`;
+      if (requireHeader && !/(^|[,\s])noindex([,\s]|$)/i.test(response.headers.get('X-Robots-Tag') ?? '')) {
+        return 'missing noindex';
+      }
+      const marker: unknown = await response.json().catch(() => null);
+      if (!isObject(marker) || marker.target !== 'live' || marker.repository !== releaseRepository
+        || marker.id !== id || marker.version !== version || marker.commit_sha !== commit_sha) {
+        return 'release marker mismatch';
+      }
+      return null;
+    } catch {
+      return 'request failed';
+    }
   }
-  return (await Promise.all([checkSite(releaseOrigin+'/', true), checkSite(legacyReleaseBase, false)])).every(Boolean);
+  // Keep the internal retry window shorter than the GitHub worker's 15-second request timeout.
+  for (const delay of [400, 1_000, null]) {
+    const [primary, legacy] = await Promise.all([checkSite(releaseOrigin+'/', true), checkSite(legacyReleaseBase, false)]);
+    if (!primary && !legacy) return true;
+    if (delay === null) {
+      console.warn('HH hosted build verification exhausted retries', {primary, legacy});
+      return false;
+    }
+    await wait(delay);
+  }
+  return false;
 }
 
 export async function dispatchLiveRelease(githubToken: string, releaseId: string, send = fetch) {
