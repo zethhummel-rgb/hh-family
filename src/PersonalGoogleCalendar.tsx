@@ -1,7 +1,6 @@
 import {useEffect,useId,useState} from 'react';
 import {googleRequest} from './calendarData';
 import {completePersonalCalendarReturn} from './personalCalendarReturn';
-import CalendarSetupChoices from './CalendarSetupChoices';
 import {CalendarConnectionOptions,CalendarProviderHeading,CalendarSyncSummary} from './CalendarConnectionCard';
 
 type Connection={
@@ -77,10 +76,10 @@ export default function PersonalGoogleCalendar({householdId,userId,returnResult,
    setNotice('Google Calendar disconnected.');
   }catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
- async function updateTwoWay(enabled?:boolean){
+ async function updateTwoWay(enable=false){
   setBusy(true);setError('');setNotice('');
   try{
-   const twoWay=await (enabled===undefined?request('two_way_sync'):request('two_way_set',{enabled}));
+   const twoWay=await (enable?request('two_way_set',{enabled:true}):request('two_way_sync'));
    setConnection(current=>current?{...current,twoWay}:null);
   }catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
@@ -91,7 +90,6 @@ export default function PersonalGoogleCalendar({householdId,userId,returnResult,
    <CalendarSyncSummary destination={connection.calendarName||"HH calendar in Google"} twoWay={Boolean(connection.twoWay?.enabled)}/>
    <span className="settings-connection calendar-provider-status"><i className={connection.status==='up_to_date'?'connected':''}/>{labels[connection.status]}</span>
   </>}
-  {connection&&!connection.connected&&!connection.twoWayAvailable&&!connection.choices&&<p>See a copy of your HH events in Google Calendar.</p>}
   {(busy||notice)&&<p role="status">{busy?'Working on your Google connection…':notice}</p>}
   {error&&<p className="error" role="alert">{error}</p>}
   {!connection&&!error&&!busy&&<p role="status">Loading your Google connection…</p>}
@@ -111,11 +109,11 @@ export default function PersonalGoogleCalendar({householdId,userId,returnResult,
    <button type="submit" className="button primary wide" disabled={busy||!selected||!share}>Start two-way sync</button>
    <button type="button" className="text-button" disabled={busy} onClick={()=>void finishExisting(true)}>Cancel Google connection</button>
   </form>}
-  {connection?.configured&&connection.available&&!connection.connected&&!connection.choices&&(
-   connection.twoWayAvailable?
-    <CalendarSetupChoices disabled={busy} onChoose={calendar=>void connect(calendar==='new'?'two_way_copy_start':'existing_start')}/>:
-    <button type="button" className="button soft wide" disabled={busy} onClick={()=>void connect('start')}>Connect Google Calendar</button>
-  )}
+  {connection?.configured&&connection.available&&connection.twoWayAvailable&&!connection.connected&&!connection.choices&&<>
+   <p>HH creates a new calendar in Google. Add, edit, or delete eligible events in either app.</p>
+   <button type="button" className="button soft wide" disabled={busy} onClick={()=>void connect('two_way_copy_start')}>Create an HH calendar in Google</button>
+   <a className="text-button" href="./privacy.html#calendar-sharing" target="_blank" rel="noopener noreferrer">Calendar sharing and privacy</a>
+  </>}
   {connection?.connected&&!confirmDisconnect&&!connection.choices&&!onSetupComplete&&<>
    <div className="calendar-provider-actions">
     {connection.status==='reconnect'?
@@ -129,7 +127,6 @@ export default function PersonalGoogleCalendar({householdId,userId,returnResult,
    </div>}
    <CalendarConnectionOptions>
     {connection.status!=='reconnect'&&<button type="button" disabled={busy} onClick={()=>void connect(connection.existingSource?'existing_start':'start')}>Reconnect my Google Calendar</button>}
-    {connection.twoWay?.enabled&&!connection.existingSource&&<button type="button" disabled={busy} onClick={()=>void updateTwoWay(false)}>Turn off two-way sync</button>}
     {connection.twoWayAvailable&&<a href="./privacy.html#google-calendar" target="_blank" rel="noopener noreferrer">How HH uses Google Calendar data</a>}
     <button type="button" disabled={busy} onClick={()=>setConfirmDisconnect(true)}>Disconnect my Google Calendar</button>
    </CalendarConnectionOptions>

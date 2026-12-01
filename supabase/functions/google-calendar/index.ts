@@ -85,15 +85,17 @@ Deno.serve(async(req:Request)=>{
    if(url.searchParams.has('error'))return redirect(app,false,'Google Calendar permission was not granted.');
    const code=url.searchParams.get('code');if(!code||!ID||!SECRET)return redirect(app,false,'Google connection is not configured yet.');
    const member=await admin.from('households').select('owner_id,name').eq('id',record.household_id).single();if(member.error||member.data.owner_id!==record.user_id)return redirect(app,false,'Only the current household owner can connect Google.');
+   const old=await service('connection_get',{householdId:record.household_id});
+   if(!old)return redirect(app,false,'The old Google copy is disconnected. Set up two-way sync in Calendar Settings.');
    const response=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:ID,client_secret:SECRET,code,code_verifier:record.verifier,redirect_uri:CALLBACK,grant_type:'authorization_code'})});
    const tokens=await response.json();if(!response.ok||!tokens.access_token||!tokens.refresh_token)return redirect(app,false,'Google did not grant an ongoing connection. Please reconnect and allow calendar access.');
-   const old=await service('connection_get',{householdId:record.household_id});let calendar;
-   if(old){try{calendar=await google(tokens.access_token,'calendars/'+encodeURIComponent(old.calendarId))}catch{return redirect(app,false,'Reconnect using the Google account that owns your existing family calendar.');}}
-   if(!calendar)calendar=await google(tokens.access_token,'calendars','POST',{summary:member.data.name+' · Family',description:'Family plans shared through HH.',timeZone:'America/Toronto'});
-   await service('connection_set',{householdId:record.household_id,userId:record.user_id,calendarId:calendar.id,refreshToken:tokens.refresh_token});
-   // Google is an outbound copy. Legacy Google homes are preserved and
-   // verified by the background worker before the source switches to HH.
-   await service('migration_done',{householdId:record.household_id});return redirect(app,true);
+   try{await google(tokens.access_token,'calendars/'+encodeURIComponent(old.calendarId))}
+   catch{return redirect(app,false,'Reconnect using the Google account that owns your existing family calendar.');}
+   const reconnect=await admin.rpc('hh_legacy_google_connection',{action:'reconnect',payload:{
+    householdId:record.household_id,userId:record.user_id,calendarId:old.calendarId,refreshToken:tokens.refresh_token,
+   }});
+   if(reconnect.error)return redirect(app,false,'The old Google copy could not finish reconnecting. Check Calendar Settings and try again.');
+   return redirect(app,true);
   }catch{return redirect(app,false,'Google Calendar could not finish connecting. Your existing household events are preserved.');}
  }
  if(req.method!=='POST')return json({error:'Not found'},404);
@@ -117,7 +119,10 @@ Deno.serve(async(req:Request)=>{
   };
   if(twoWayEnabled&&['personal_two_way_set','personal_two_way_sync'].includes(b.action)){
    if(!personalConfig.clientId||!personalConfig.clientSecret)return json({error:'Connect Google Calendar first.'},409);
-   if(b.action==='personal_two_way_set')await twoWay('set',{enabled:b.enabled});
+   if(b.action==='personal_two_way_set'){
+    if(b.enabled!==true)return json({error:'Disconnect Google Calendar to stop syncing.'},409);
+    await twoWay('set',{enabled:true});
+   }
    else{
     const state=await twoWay('status');
     if(!state.enabled)return json({error:'Turn on two-way sync first.'},409);
@@ -135,6 +140,16 @@ Deno.serve(async(req:Request)=>{
    return json(result);
   }
   if(typeof b.action==='string'&&b.action.startsWith('import_'))return json(await handleImportAction(admin,b,auth.data.user.id,{clientId:ID,clientSecret:SECRET,callback:CALLBACK,app:APP,fromAppAddress}));
+  if(b.action==='legacy_disconnect'){
+   if(membership.data.role!=='owner')return json({error:'Only the household owner can disconnect the old Google copy.'},403);
+   const result=await admin.rpc('hh_legacy_google_connection',{action:'disconnect',payload:{householdId:b.householdId,userId:auth.data.user.id}});
+   if(result.error){
+    const message=result.error.message;
+    const retry=['Wait until the calendar transfer finishes before disconnecting','The old Google copy is updating. Try again in a moment'];
+    return json({error:retry.includes(message)?message:'Could not disconnect the old Google copy. Please try again.'},409);
+   }
+   return json({ok:true});
+  }
   const cutover=await transitionState(admin,b.householdId);
   if(transitionWriteBlocked(cutover)&&['start','sync','create','update','delete','transition_change'].includes(b.action))return json({error:'Your household transfer is in progress. Please wait a moment and refresh HH.'},409);
   const transition=await transitionConfig(admin,b.householdId);
@@ -151,6 +166,7 @@ Deno.serve(async(req:Request)=>{
   }
   if(b.action==='start'){
    if(membership.data.role!=='owner')return json({error:'Only the household owner can connect Google'},403);
+   if(!copy.googleConnected)return json({error:'Set up two-way Google Calendar sync in Calendar Settings.'},409);
    if(!ID||!SECRET)return json({error:'Google connection needs its one-time Google Cloud setup. Your HH calendar already works and saves family events.'},409);
    const state=(fromAppAddress?'hhapp_':'')+random(),verifier=random(),challenge=base64(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))));
    await service('state_create',{hash:await hash(state),verifier,userId:auth.data.user.id,householdId:b.householdId});

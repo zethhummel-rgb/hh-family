@@ -44,7 +44,7 @@ const state='hhapp_'+'s'.repeat(43),code='synthetic-outlook-code';
   const calls=[],calendars=[{id:'calendar=existing',name:'Existing family calendar'}];
   const family={id:'calendar=family',name:'HH Family'},googleChoice={id:'existing-google',name:'Original Google calendar'};
   const googleCalls=[];
-  let googleExisting=false;
+  let googleExisting=false, oldGoogleCopy=false, legacyDisconnects=0, householdRole='member';
   let status={available:true,active:false};
   let googleStatus={available:true,configured:true,twoWayAvailable:true,connected:false,status:'off'};
   setFixtureHandler(async route=>{
@@ -96,9 +96,15 @@ const state='hhapp_'+'s'.repeat(43),code='synthetic-outlook-code';
      googleCalls.push(payload.action);
      googleStatus={available:true,configured:true,twoWayAvailable:true,connected:false,status:'off'};
     }
-    data=payload?.action==='personal_status'?googleStatus:{};
+    if(payload?.action==='legacy_disconnect'){
+     assert.equal(payload.householdId,householdId);
+     oldGoogleCopy=false;legacyDisconnects++;
+    }
+    data=payload?.action==='personal_status'?googleStatus:payload?.action==='status'?{
+     configured:true,connected:false,googleConnected:oldGoogleCopy,nativeReady:true,copyStatus:oldGoogleCopy?'up_to_date':'off',
+    }:{};
    }else if(target.pathname.startsWith('/auth/'))data=user;
-   else if(resource==='household_members')data=[{household_id:householdId,user_id:userId,display_name:'Fixture member',role:'member'}];
+   else if(resource==='household_members')data=[{household_id:householdId,user_id:userId,display_name:'Fixture member',role:householdRole}];
    else if(resource==='households')data={calendar_id:'',name:'TEST household'};
    else if(resource==='household_transition_active')data=false;
    else if(resource==='household_calendar_source')data='hh';
@@ -153,7 +159,11 @@ const state='hhapp_'+'s'.repeat(43),code='synthetic-outlook-code';
   }));
   const googleCard=page.locator('.settings-calendar-card').filter({has:page.getByRole('heading',{name:'My Google Calendar',exact:true})});
   await googleCard.getByRole('button',{name:'Create an HH calendar in Google',exact:true}).waitFor();
-  await googleCard.getByRole('button',{name:'Use an existing Google calendar',exact:true}).click();
+  assert.equal(await googleCard.getByRole('button',{name:'Use an existing Google calendar',exact:true}).count(),0);
+  googleStatus={...googleStatus,connected:true,existingSource:true,calendarName:googleChoice.name,status:'reconnect',twoWay:{enabled:true,ready:false}};
+  await page.getByRole('button',{name:'Done',exact:true}).click();
+  await openCalendar();
+  await googleCard.getByRole('button',{name:'Reconnect my Google Calendar',exact:true}).click();
   const importGoogle=finish.getByRole('button',{name:'Start two-way sync',exact:true});
   await importGoogle.waitFor();
   assert.equal(await finish.getByRole('heading',{name:'Outlook Calendar'}).count(),0);
@@ -175,7 +185,23 @@ const state='hhapp_'+'s'.repeat(43),code='synthetic-outlook-code';
   await connected.getByText('Google Calendar connected for two-way sync.',{exact:true}).waitFor();
   assert.equal(await connected.getByRole('button',{name:'Enable two-way sync'}).count(),0);
   assert.deepEqual(googleCalls.slice(-3),['personal_disconnect','personal_two_way_copy_start','personal_complete']);
-  console.log('Google browser passed: existing calendar picker and consent, new HH calendar with two-way sync from sign-in.');
+  await connected.getByRole('button',{name:'Close',exact:true}).click();
+  oldGoogleCopy=true;
+  householdRole='owner';
+  googleStatus={available:true,configured:true,twoWayAvailable:true,connected:false,status:'off'};
+  await page.reload();
+  await openCalendar();
+  const disconnectOld=page.getByRole('button',{name:'Disconnect one-way Google copy',exact:true});
+  await disconnectOld.click();
+  const confirmation=page.getByRole('alertdialog',{name:'Disconnect the one-way Google copy?'});
+  await confirmation.getByRole('button',{name:'Keep connected',exact:true}).click();
+  assert.equal(legacyDisconnects,0);
+  await disconnectOld.click();
+  await confirmation.getByRole('button',{name:'Disconnect',exact:true}).click();
+  await googleCard.getByRole('button',{name:'Create an HH calendar in Google',exact:true}).waitFor();
+  assert.equal(await disconnectOld.count(),0);
+  assert.equal(legacyDisconnects,1);
+  console.log('Google browser passed: reconnection consent for historical links, new HH calendar with two-way sync from sign-in.');
  }finally{
   await browser?.close();
   await new Promise(resolve=>server.close(resolve));

@@ -50,7 +50,7 @@ export async function handlePersonalCalendar(admin:any,body:any,userId:string,co
  if(body.action==='personal_start'||(config.twoWayEnabled&&['personal_existing_start','personal_two_way_copy_start'].includes(body.action))){
   const state=(config.customAppOrigin?'hhp_hhapp_':'hhp_')+random(),verifier=random();
   const parameters={hash:await hash(state),verifier},useExisting=body.action==='personal_existing_start';
-  if(config.twoWayEnabled)await existing(useExisting?'start':body.action==='personal_two_way_copy_start'?'start_two_way_copy':'start_copy',parameters);
+  if(config.twoWayEnabled)await existing(useExisting?'start':'start_two_way_copy',parameters);
   else await service(admin,'state_create',{...actor,...parameters});
   const url=new URL('https://accounts.google.com/o/oauth2/v2/auth');
   url.search=new URLSearchParams({client_id:config.clientId,redirect_uri:config.callback,response_type:'code',

@@ -65,7 +65,7 @@ export default function Tutorials({owner,onSettings,onCalendar,onWelcome,onGetti
   <details className="tutorial-guide">
    <summary><span className="tutorial-icon"><CalendarDays size={22}/></span><span><small>CALENDAR SYNC</small><h2>Connect Google or Outlook</h2><p>Your HH calendar works on its own.</p></span><span className="tutorial-expand" aria-hidden="true">+</span></summary>
    <div className="tutorial-body"><Steps>
-    <li><h3>Choose the calendar to connect</h3><p>Open <strong>Settings → Calendar</strong>. When two-way Google sync is available, choose <strong>Create an HH calendar in Google</strong> or <strong>Use an existing Google calendar</strong>. For a personal Microsoft account, choose <strong>Use both HH and Outlook</strong>.</p></li>
+    <li><h3>Connect your own calendar account</h3><p>Open <strong>Settings → Calendar</strong>. Choose <strong>Create an HH calendar in Google</strong> to make a new Google calendar that syncs both ways. If you manage an older one-way Google copy, disconnect it first. For a personal Microsoft account, choose <strong>Use both HH and Outlook</strong>.</p></li>
     <li><h3>Finish setup in HH</h3><p>Sign in to Google or Microsoft. When HH asks you to choose a calendar, select one and tap <strong>Start two-way sync</strong>. The dedicated Google calendar connects when Google sign-in finishes.</p></li>
     <li><h3>Make changes in either app</h3><p>Add, edit, or delete events on a two-way connection. Synced events are shared with your HH household. If you use an older owner-managed Google copy, manage those plans in HH.</p></li>
    </Steps>

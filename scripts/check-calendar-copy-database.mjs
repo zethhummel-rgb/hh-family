@@ -330,7 +330,34 @@ assert.equal(calendarCreates,beforeReconnect,'Reconnect keeps the original Googl
 assert.deepEqual(await twoWay('status',pilotOwner),{enabled:false,ready:false},'A reconnect preserves an explicit choice to turn two-way sync off');
 await setupRequest('disconnect');
 await createTwoWay('start');
-assert.deepEqual(await twoWay('status',pilotOwner),{enabled:false,ready:false},'A previously cached setup button keeps its original scope');
+assert.deepEqual(await twoWay('status',pilotOwner),{enabled:true,ready:false},'A cached setup button also creates a two-way connection');
 await setupRequest('disconnect');
 console.log('New Google setup checks passed: automatic two-way sync, least-privilege Google access, one-use OAuth state and existing preferences.');
-await db.close();console.log('Calendar copy database checks passed: source gating, transactional preservation/rollback, private full backups, member/outsider/anonymous isolation, lease exclusion, checkpoints, concurrent edits, notification cutover deduplication, durable deletes, new connections stay native and complete household cleanup. No live data or Google requests.');
+await db.exec('create table if not exists private.household_transitions(household_id uuid, active boolean)');
+await db.exec(fs.readFileSync(new URL('../supabase/migrations/20261201212535_hh_google_legacy_disconnect.sql',import.meta.url),'utf8'));
+const oldCopy=(action,userId,extra={})=>namedService('hh_legacy_google_connection',action,userId,extra);
+for(const role of ['anon','authenticated']){
+ assert.equal(await scalar("select has_function_privilege($1,'public.hh_legacy_google_connection(text,jsonb)','EXECUTE')",[role]),false);
+}
+await db.query(`insert into private.google_calendar_connections(household_id,user_id,secret_id,calendar_id,migration_complete)
+ values($1,$2,vault.create_secret('synthetic-old-copy'),'old-google-copy',true)`,[pilot,pilotOwner]);
+await db.query("update private.calendar_copy_state set native_ready=false where household_id=$1",[pilot]);
+await assert.rejects(oldCopy('disconnect',pilotMember),/Only the household owner/);
+await assert.rejects(oldCopy('disconnect',pilotOwner),/transfer finishes/);
+await db.query("update private.calendar_copy_state set native_ready=true,lease_until=now()+interval '1 minute' where household_id=$1",[pilot]);
+await assert.rejects(oldCopy('disconnect',pilotOwner),/copy is updating/);
+await db.query("update private.calendar_copy_state set lease_until=null where household_id=$1",[pilot]);
+await db.query(`insert into private.calendar_transfer_backups(household_id,native_snapshot) values($1,'[]')
+ on conflict (household_id) do nothing`,[pilot]);
+const eventCount=await scalar('select count(*)::int from public.household_events where household_id=$1',[pilot]);
+await oldCopy('disconnect',pilotOwner);
+assert.equal(await scalar('select count(*)::int from public.household_events where household_id=$1',[pilot]),eventCount);
+assert.equal(await scalar('select count(*)::int from private.calendar_transfer_backups where household_id=$1',[pilot]),1);
+assert.equal(await scalar("select count(*)::int from vault.decrypted_secrets where decrypted_secret='synthetic-old-copy'"),0);
+assert.equal(await scalar('select count(*)::int from private.google_calendar_connections where household_id=$1',[pilot]),0);
+assert.equal((await api('status',pilot)).googleConnected,false);
+await oldCopy('disconnect',pilotOwner);
+await assert.rejects(oldCopy('reconnect',pilotOwner,{calendarId:'old-google-copy'}),/disconnected/);
+await createTwoWay('two_way_copy_start');
+assert.deepEqual(await twoWay('status',pilotOwner),{enabled:true,ready:false});
+await db.close();console.log('Calendar copy database checks passed: safe transfer, disconnect guard and credential cleanup, and creation of a new two-way Google calendar. No live data or Google requests.');

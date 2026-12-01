@@ -17,6 +17,8 @@ import {accountSwitchEligible,hasSavedSwitchAccount} from './accountSwitch';
 import {stopDevicePush} from './push';
 import GoogleCalendarImport from './GoogleCalendarImport';
 import PersonalGoogleCalendar from './PersonalGoogleCalendar';
+import ChoiceDialog from './ChoiceDialog';
+import {googleRequest} from './calendarData';
 import OutlookCalendar from './OutlookCalendar';
 import {familyProfiles} from './people';
 import Feedback from './Feedback';
@@ -30,7 +32,7 @@ type Props={
  initialPage?:'main'|'help'|'notifications'|'googleImport'|'household'|'feedback'|'updates'|'calendar';personalCalendarReturn?:'return'|'denied';outlookCalendarReturn?:'return'|'denied';opener?:HTMLElement;importError?:string;onCalendarImported:()=>unknown;initialGuide?:'install';onGettingStarted:()=>void;
  name:string;email:string;userId:string;householdId:string;householdName:string;owner:boolean;members:Member[];people:HouseholdPerson[];
  paletteId:string;paletteMessage:string;seasonalPalettes:readonly SeasonalPaletteId[];onPaletteChange:(id:string)=>void;onColorSaved:(color:string)=>void;onHouseholdSaved:()=>unknown;
- calendarConnected:boolean;calendarLegacy:boolean;calendarTransition?:boolean;calendarCopyMessage:string;calendarConfigured:boolean;onOpenCalendar:()=>void;onConnectGoogle:()=>void;onWelcome:()=>void;onClose:()=>void;onSignOut:()=>unknown;
+ calendarConnected:boolean;calendarLegacy:boolean;calendarTransition?:boolean;calendarCopyMessage:string;calendarConfigured:boolean;onOpenCalendar:()=>void;onConnectGoogle:()=>void;onGoogleCopyDisconnected:()=>void;onWelcome:()=>void;onClose:()=>void;onSignOut:()=>unknown;
 };
 function Row({icon,title,detail,onClick}:{icon:ReactNode;title:string;detail?:string;onClick:()=>void}){
  return <button type="button" className="settings-row" data-tour={title==='Your profile'?'settings-profile':title==='Your household'?'settings-household':undefined} onClick={onClick}><span className="settings-row-icon" aria-hidden="true">{icon}</span><span className="settings-row-copy"><b>{title}</b>{detail&&<small>{detail}</small>}</span><ChevronRight size={17} aria-hidden="true"/></button>;
@@ -40,6 +42,19 @@ function SettingsDialogBody(props:Props){
  const drafts=useDraftGroup()!;useModalScrollLock();
  const {initialPage='main',onInteractiveStart,importError,onCalendarImported,initialGuide,onGettingStarted,name,email,userId,householdId,householdName,owner,members,people,paletteId,paletteMessage,seasonalPalettes,onPaletteChange,onColorSaved,onHouseholdSaved,calendarConnected,calendarLegacy,calendarTransition=false,calendarCopyMessage,calendarConfigured,onOpenCalendar,onConnectGoogle,onWelcome,onClose,onSignOut}=props;
  const {opener,personalCalendarReturn,outlookCalendarReturn}=props;
+ const [confirmOldGoogleDisconnect,setConfirmOldGoogleDisconnect]=useState(false);
+ const [oldGoogleBusy,setOldGoogleBusy]=useState(false);
+ const [oldGoogleError,setOldGoogleError]=useState('');
+ async function disconnectOldGoogleCopy(){
+  setConfirmOldGoogleDisconnect(false);
+  setOldGoogleBusy(true);
+  setOldGoogleError('');
+  try{
+   await googleRequest('legacy_disconnect',{householdId});
+   props.onGoogleCopyDisconnected();
+  }catch(e){setOldGoogleError(e instanceof Error?e.message:'Could not disconnect the old Google copy.');}
+  finally{setOldGoogleBusy(false);}
+ }
  const [history,setHistory]=useState<Page[]>(()=>{
   if(initialPage==='main'||initialPage==='updates')return [initialPage];
   return initialPage==='googleImport'?['main','calendar','googleImport']:['main',initialPage];
@@ -125,7 +140,14 @@ function SettingsDialogBody(props:Props){
    {page==='updates'&&<MemberNoticeHistory key={userId} userId={userId}/>}
    {screen('notifications',<div className="settings-detail-card"><NotificationSettings householdId={householdId} userId={userId}/></div>)}
    {screen('household',<><div className="settings-page-intro"><House size={25}/><p>{owner?'Manage your home and the people who share it.':'The people sharing your home. Your household owner manages invitations and profiles.'}</p></div><div className="settings-detail-card"><FamilySettings householdName={householdName} people={people} onHouseholdSaved={onHouseholdSaved} owner={owner} members={members} householdId={householdId}/></div>{owner&&<DeletionSettings owner email={email} householdId={householdId} householdName={householdName} protectedAccount={host} onBusy={busy=>{leavingRef.current=busy;setLeaving(busy)}}/>}</>)}
-   {screen('calendar',<><div className="settings-page-intro"><CalendarDays size={25}/><p>See your household’s plans in HH and connect the calendars you use.</p></div>{(calendarTransition||calendarLegacy||(owner&&calendarConnected))&&<div className="settings-detail-card settings-calendar-card"><h3>{calendarTransition?'Moving your family to HH':calendarLegacy?'Existing Google calendar':'Existing Google copy'}</h3><span className="settings-connection"><i className={calendarConnected?'connected':''}/>{calendarTransition?'Both apps share the same plans':calendarLegacy?'Existing calendar active':calendarConnected?'Google copy enabled':'Google copy off'}</span><p>{calendarTransition?'Your calendar and lists stay shared with the original HH app until everyone has moved. Your original app keeps working.':calendarLegacy?'Your existing Google calendar keeps working until its plans have been preserved and verified in HH.':'HH saves your plans and sends reminders. Google can show a copy. Make changes in HH; edits in Google do not change your HH calendar.'}</p>{calendarCopyMessage&&<p className="calendar-copy-note" role="status">{calendarCopyMessage}</p>}{!calendarTransition&&(owner?<button type="button" className="button soft wide" disabled={!calendarConfigured} onClick={onConnectGoogle}>{calendarConnected?'Reconnect Google':'Connect Google'}</button>:<p className="settings-caption">Your household owner manages the Google connection.</p>)}{!calendarTransition&&!calendarConfigured&&<p className="settings-caption">Google connection is being prepared. You can keep using your calendar in HH.</p>}</div>}{!calendarLegacy&&!calendarTransition&&!(owner&&calendarConnected)&&history.includes('calendar')&&<PersonalGoogleCalendar key={householdId+':'+userId} householdId={householdId} userId={userId} returnResult={personalCalendarReturn}/>}
+   {screen('calendar',<><div className="settings-page-intro"><CalendarDays size={25}/><p>See your household’s plans in HH and connect the calendars you use.</p></div>{(calendarTransition||calendarLegacy||(owner&&calendarConnected))&&<div className="settings-detail-card settings-calendar-card"><h3>{calendarTransition?'Moving your family to HH':calendarLegacy?'Existing Google calendar':'Existing Google copy'}</h3><span className="settings-connection"><i className={calendarConnected?'connected':''}/>{calendarTransition?'Both apps share the same plans':calendarLegacy?'Existing calendar active':calendarConnected?'Google copy enabled':'Google copy off'}</span><p>{calendarTransition?'Your calendar and lists stay shared with the original HH app until everyone has moved. Your original app keeps working.':calendarLegacy?'Your existing Google calendar keeps working until its plans have been preserved and verified in HH.':'HH saves your plans and sends reminders. Google can show a copy. Make changes in HH; edits in Google do not change your HH calendar.'}</p>{calendarCopyMessage&&<p className="calendar-copy-note" role="status">{calendarCopyMessage}</p>}{!calendarTransition&&(owner?<button type="button" className="button soft wide" disabled={!calendarConfigured} onClick={onConnectGoogle}>{calendarConnected?'Reconnect Google':'Connect Google'}</button>:<p className="settings-caption">Your household owner manages the Google connection.</p>)}{!calendarTransition&&!calendarLegacy&&owner&&calendarConnected&&<>
+    <button type="button" className="text-button" disabled={oldGoogleBusy} onClick={()=>{setOldGoogleError('');setConfirmOldGoogleDisconnect(true)}}>Disconnect one-way Google copy</button>
+    {oldGoogleError&&<p className="error" role="alert">{oldGoogleError}</p>}
+    {confirmOldGoogleDisconnect&&<ChoiceDialog title="Disconnect the one-way Google copy?" onCancel={()=>setConfirmOldGoogleDisconnect(false)} actions={[{label:'Keep connected',run:()=>setConfirmOldGoogleDisconnect(false)},{label:'Disconnect',primary:true,run:()=>void disconnectOldGoogleCopy()}]}>
+     <p>The old Google calendar stops syncing. Events already saved in HH and Google stay where they are. You can then create a new calendar in Google for two-way sync.</p>
+    </ChoiceDialog>}
+   </>}
+   {!calendarTransition&&!calendarConfigured&&<p className="settings-caption">Google connection is being prepared. You can keep using your calendar in HH.</p>}</div>}{!calendarLegacy&&!calendarTransition&&!(owner&&calendarConnected)&&history.includes('calendar')&&<PersonalGoogleCalendar key={householdId+':'+userId} householdId={householdId} userId={userId} returnResult={personalCalendarReturn}/>}
    {!calendarLegacy&&!calendarTransition&&history.includes('calendar')&&<OutlookCalendar key={'outlook:'+householdId+':'+userId} householdId={householdId} userId={userId} returned={outlookCalendarReturn}/>}<button type="button" className="settings-row settings-standalone-row" onClick={onOpenCalendar}><span className="settings-row-icon"><CalendarDays size={19}/></span><span className="settings-row-copy"><b>Open family calendar</b><small>See and manage your plans</small></span><ChevronRight size={17}/></button><button type="button" className="settings-row settings-standalone-row" disabled={calendarLegacy||calendarTransition} onClick={()=>open('googleImport')}><span className="settings-row-icon"><CalendarDays size={19}/></span><span className="settings-row-copy"><b>Import Google events once</b><small>{calendarLegacy||calendarTransition?'Available when your existing calendar transfer finishes':'Choose plans to copy into HH once'}</small></span><ChevronRight size={17}/></button><button type="button" className="text-button settings-inline-help" onClick={()=>open('help')}><BookOpen size={16}/>Calendar setup &amp; import guides</button></>)}
    {page==='googleImport'&&<GoogleCalendarImport householdId={householdId} householdName={householdName} userId={userId} profiles={familyProfiles(members,people)} googleCopyEnabled={calendarConnected} initialError={importError} onBusy={busy=>{leavingRef.current=busy;setLeaving(busy)}} onImported={onCalendarImported} onOpenCalendar={onOpenCalendar}/>}
    {screen('help',<Tutorials initialGuide={initialGuide} onGettingStarted={onGettingStarted} owner={owner} onWelcome={onWelcome} onInteractive={onInteractiveStart} onSettings={target=>open(target)} onCalendar={onOpenCalendar}/>)}
