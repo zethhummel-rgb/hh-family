@@ -58,6 +58,10 @@ jobs:
           JS
           npm install --prefix "$RUNNER_TEMP/hh-wrangler" --ignore-scripts --no-audit --no-fund wrangler@4.119.0
           node "$RUNNER_TEMP/hh-wrangler/node_modules/wrangler/bin/wrangler.js" pages deploy dist --project-name hh-family-app --branch main --commit-hash "$GITHUB_SHA"
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
+        with:
+          path: dist
+      - uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e
       - name: Validate the hosted version and noindex
         run: |
           node --input-type=module <<'JS'
@@ -65,10 +69,10 @@ jobs:
           import {createHash} from 'node:crypto';
           const local = JSON.parse(readFileSync('dist/hh-release.json','utf8'));
           if (local.version !== 'V3.6' || local.commit_sha !== process.env.GITHUB_SHA) throw Error('Wrong direct publish artifact');
-          for (let attempt=0;attempt<10;attempt++){
+          for (let attempt=0;attempt<25;attempt++){
             try {
               const base = 'https://app.hhfamily.ca/';
-              const get = file => fetch(new URL(file+'?verify='+process.env.GITHUB_RUN_ID,base),{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(12000)});
+              const get = file => fetch(new URL(file+'?verify='+process.env.GITHUB_RUN_ID+'-'+Date.now(),base),{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(12000)});
               const marker = await get('hh-release.json');
               if(!marker.ok || JSON.stringify(await marker.json())!==JSON.stringify(local))throw Error('Marker pending');
               for(const [page,file,hash] of [['',local.app_asset,local.app_sha256],['admin',local.admin_asset,local.admin_sha256]]){
@@ -79,12 +83,6 @@ jobs:
               }
               console.log('Verified the exact V3.6 build for app.hhfamily.ca');
               break;
-            }catch(error){if(attempt===9)throw error;await new Promise(resolve=>setTimeout(resolve,4000));}
+            }catch(error){if(attempt===24)throw error;await new Promise(resolve=>setTimeout(resolve,4000));}
           }
           JS
-
-
-      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
-        with:
-          path: dist
-      - uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e
