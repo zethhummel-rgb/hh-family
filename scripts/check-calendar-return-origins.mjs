@@ -13,6 +13,7 @@ const test='https://test.hhfamily.ca';
 const householdId='10000000-0000-4000-8000-000000000001';
 const user={id:'10000000-0000-4000-8000-000000000002',email_confirmed_at:'2026-11-01'};
 const calls=[];
+let releasePublished=true, releaseLookupFailed=false;
 const supported={
  SUPABASE_URL:project,SUPABASE_SERVICE_ROLE_KEY:'fixture-only',
  GOOGLE_CALENDAR_CLIENT_ID:'fixture-google',GOOGLE_CALENDAR_CLIENT_SECRET:'fixture-secret',
@@ -21,7 +22,10 @@ const supported={
 const mock={
  auth:{getUser:async bearer=>({error:null,data:{user:bearer==='fixture-session'?user:null}})},
  from:()=>({select(){return this},eq(){return this},maybeSingle:async()=>({data:{user_id:user.id,role:'owner'},error:null})}),
- rpc:async (fn,payload)=>{calls.push({fn,...payload});return {data:{},error:null}},
+ rpc:async (fn,payload)=>{
+  if(fn==='hh_calendar_sync_release_published')return {data:releasePublished,error:releaseLookupFailed?{message:'Unavailable'}:null};
+  calls.push({fn,...payload});return {data:{},error:null};
+ },
 };
 function edge(name,extra={}){
  let serve;
@@ -93,4 +97,17 @@ assert.equal(calls.length,previousCalls);
 const shared=await send(outlook,outlookBase,live,'connect',{calendarId:'fixture-calendar',importEvents:true,acknowledgeShared:true});
 assert.equal(shared.status,200);
 assert.equal(calls.at(-1).action,'connect');
+releasePublished=false;
+for(const [handler,base,statusAction,connectAction] of [
+ [google,googleBase,'personal_status','personal_two_way_copy_start'],[outlook,outlookBase,'status','authorize'],
+]){
+ const before=calls.length;
+ assert.equal((await (await send(handler,base,live,statusAction)).json()).available,false);
+ assert.equal((await send(handler,base,live,connectAction)).status,503);
+ releasePublished=true;releaseLookupFailed=true;
+ assert.equal((await send(handler,base,live,connectAction)).status,503);
+ releasePublished=false;releaseLookupFailed=false;
+ assert.equal(calls.length,before,'An unpublished or unavailable release cannot create OAuth state');
+}
+assert.equal((await send(google,googleBase,live,'import_start')).status,200,'The existing one-time import remains available');
 console.log('Calendar return checks passed: both HH addresses, correct Google scopes, same-origin finish and cancel, PKCE, TEST isolation and Outlook sharing confirmation.');

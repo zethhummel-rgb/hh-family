@@ -97,6 +97,10 @@ Deno.serve(async request=>{
  }
  const membership=await admin.from('household_members').select('user_id').eq('household_id',householdId).eq('user_id',userId).maybeSingle();
  if(membership.error||!membership.data)return reply({error:'This household is unavailable.'},403);
+ const release=await admin.rpc('hh_calendar_sync_release_published');
+ if(release.error||release.data!==true){
+  return action==='status'?reply({available:false}):reply({error:'Outlook sync is not available yet.'},503);
+ }
  const db=async(action:string,payload:Record<string,unknown>={},name='outlook_calendar')=>{
   const result=await admin.rpc(name,{action,payload:{...payload,householdId,userId}});
   if(result.error) {

@@ -13,10 +13,14 @@ const PROJECT=Deno.env.get('SUPABASE_URL')!;
 const ID=Deno.env.get('GOOGLE_CALENDAR_CLIENT_ID')||'';
 const SECRET=Deno.env.get('GOOGLE_CALENDAR_CLIENT_SECRET')||'';
 const CALLBACK=PROJECT+'/functions/v1/google-calendar/callback';
-const twoWayEnabled=PROJECT==='https://njpdqiwrwgoothkstoql.supabase.co'&&Deno.env.get('HH_GOOGLE_TWO_WAY_ENABLED')==='true';
-const personalConfig={app:APP,callback:CALLBACK,twoWayEnabled,clientId:ID,clientSecret:SECRET};
+const personalConfig={app:APP,callback:CALLBACK,clientId:ID,clientSecret:SECRET};
 const admin=createClient(PROJECT,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false,autoRefreshToken:false}});
 const appAddress=Deno.env.get('SUPABASE_URL')==='https://njpdqiwrwgoothkstoql.supabase.co'?'https://app.hhfamily.ca':'';
+async function personalSyncReleased(){
+ if(!appAddress||Deno.env.get('HH_GOOGLE_TWO_WAY_ENABLED')==='false')return false;
+ const result=await admin.rpc('hh_calendar_sync_release_published');
+ return !result.error&&result.data===true;
+}
 const hash=async(s:string)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))).map(b=>b.toString(16).padStart(2,'0')).join('');
 const base64=(bytes:Uint8Array)=>btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
 const random=()=>base64(crypto.getRandomValues(new Uint8Array(32)));
@@ -63,7 +67,8 @@ Deno.serve(async(req:Request)=>{
    const digest=async(value:string)=>new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)));
    const [a,b]=await Promise.all([digest(req.headers.get('x-hummel-cron')||''),digest(expected||'')]);let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];
    if(r.error||!expected||diff)return json({error:'Unauthorized'},401);
-   return json(await runCalendarCopy(admin,body.householdId,personal?personalConfig:{clientId:ID,clientSecret:SECRET},fetch,personal?body.userId:undefined,twoWayEnabled));
+   if(personal&&!await personalSyncReleased())return json({skipped:true});
+   return json(await runCalendarCopy(admin,body.householdId,personalConfig,fetch,personal?body.userId:undefined,personal));
   }catch{return json({error:'The Google copy could not finish. HH plans are preserved.'},400)}
  }
  if(req.method==='GET'&&url.pathname.endsWith('/callback')){
@@ -99,6 +104,12 @@ Deno.serve(async(req:Request)=>{
   const auth=await admin.auth.getUser(bearer);if(auth.error||!auth.data.user)return json({error:'Sign in again to open the calendar'},401);
   const raw=await req.text();if(raw.length>160000)return json({error:'Request too large'},400);const b=JSON.parse(raw);if(typeof b.householdId!=='string'||!/^[a-f0-9-]{36}$/.test(b.householdId))return json({error:'Invalid household'},400);
   const membership=await admin.from('household_members').select('role').eq('household_id',b.householdId).eq('user_id',auth.data.user.id).maybeSingle();if(membership.error||!membership.data)return json({error:'This household is not available to your account'},403);
+  const personalAction=typeof b.action==='string'&&b.action.startsWith('personal_');
+  const twoWayEnabled=personalAction&&await personalSyncReleased();
+  if(personalAction&&!twoWayEnabled){
+   return b.action==='personal_status'?json({configured:false,available:false,connected:false,status:'off'}):
+    json({error:'Google Calendar sync is not available yet.'},503);
+  }
   const twoWay=async(action:string,extra:Record<string,unknown>={})=>{
    const r=await admin.rpc('personal_calendar_two_way',{action,payload:{householdId:b.householdId,userId:auth.data.user.id,...extra}});
    if(r.error)throw Error('Could not update two-way sync. Try again in a moment.');
@@ -117,7 +128,7 @@ Deno.serve(async(req:Request)=>{
   }
   if(['personal_status','personal_start','personal_complete','personal_disconnect'].includes(b.action)||
     (twoWayEnabled&&['personal_existing_start','personal_existing_connect','personal_existing_cancel','personal_two_way_copy_start'].includes(b.action))){
-   const result=await handlePersonalCalendar(admin,b,auth.data.user.id,{...personalConfig,customAppOrigin:fromAppAddress});
+   const result=await handlePersonalCalendar(admin,b,auth.data.user.id,{...personalConfig,twoWayEnabled,customAppOrigin:fromAppAddress});
    if(twoWayEnabled&&b.action==='personal_status'&&result.connected){
     return json({...result,twoWay:await twoWay('status')});
    }
