@@ -1,1 +1,1 @@
-Choose to also receive reminders for your timed HH events in your connected Google Calendar.
+The calendar guide and privacy information now explain two-way sync, Google reminders, and how shared events move between calendars.
