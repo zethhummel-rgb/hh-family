@@ -1,1 +1,1 @@
-The calendar guide and privacy information now explain two-way sync, Google reminders, and how shared events move between calendars.
+Calendar settings now show your Google and Outlook connections at a glance. Tap either tile to connect, reconnect or sync.

@@ -177,7 +177,7 @@ let managedHomes=[
  }));
  await page.getByRole('button',{name:'Open Settings',exact:true}).click();
  await page.getByRole('button',{name:/^Calendar /}).click();
- await page.getByRole('button',{name:'Create an HH calendar in Google',exact:true}).click();
+ await page.getByRole('button',{name:'Connect Google',exact:true}).click();
  const googleConnected=page.getByRole('dialog',{name:'Calendar connected',exact:true});
  await googleConnected.getByText('Google Calendar connected for two-way sync.').waitFor();
  assert.equal(personalCompletions,1);
@@ -186,10 +186,11 @@ let managedHomes=[
  await googleConnected.getByRole('button',{name:'Close',exact:true}).click();
  await page.getByRole('button',{name:'Open Settings',exact:true}).click();
  await page.getByRole('button',{name:/^Calendar /}).click();
- await page.getByText('Preparing two-way sync…',{exact:true}).waitFor();
- await page.getByRole('button',{name:'Sync now',exact:true}).click();
- await page.getByText('Two-way sync is on.',{exact:true}).waitFor();
- const connectionOptions=page.getByText('Connection options',{exact:true});
+ const googleBranch=page.locator('.calendar-map-google');
+ await googleBranch.getByText('Preparing sync…',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Sync Google',exact:true}).click();
+ await googleBranch.getByText('Two-way sync',{exact:true}).waitFor();
+ const connectionOptions=page.getByText('Google connection options',{exact:true});
  await connectionOptions.click();
  assert.equal(await page.getByRole('button',{name:'Turn off two-way sync',exact:true}).count(),0);
  await page.getByRole('button',{name:'Disconnect my Google Calendar',exact:true}).click();
@@ -199,7 +200,7 @@ let managedHomes=[
  await page.getByRole('button',{name:'Disconnect my Google Calendar',exact:true}).click();
  await page.getByRole('button',{name:'Disconnect',exact:true}).click();
  await page.getByText('Google Calendar disconnected.',{exact:true}).waitFor();
- await page.getByRole('button',{name:'Create an HH calendar in Google',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Connect Google',exact:true}).waitFor();
  assert.equal(personalCalendarConnected,false);
  await page.getByRole('button',{name:'Done',exact:true}).click();
  pass('A household member can connect and disconnect their own Google copy, and the OAuth receipt is removed from the URL');

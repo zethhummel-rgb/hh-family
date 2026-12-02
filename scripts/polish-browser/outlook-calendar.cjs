@@ -9,12 +9,15 @@ const expires=Math.floor(Date.now()/1000)+86400,b64=value=>Buffer.from(JSON.stri
 const session={access_token:[b64({alg:'HS256',typ:'JWT'}),b64({exp:expires,sub:userId,aud:'authenticated',role:'authenticated'}),'fixture'].join('.'),
  refresh_token:'fixture',expires_in:86400,expires_at:expires,token_type:'bearer',user};
 const state='hhapp_'+'s'.repeat(43),code='synthetic-outlook-code';
+const liveBuild=process.env.HH_CALENDAR_TARGET==='live';
+const appScope=liveBuild?'/hh-family/':'/hummel-home/';
+const backend=liveBuild?'https://njpdqiwrwgoothkstoql.supabase.co':'https://ybizqfghnplcxlmlhvyn.supabase.co';
 
 (async()=>{
  const dir=path.resolve('dist');
  const server=http.createServer(async(req,res)=>{
   if(await serveFixture(req,res))return;
-  const relative=new URL(req.url,'http://localhost').pathname.replace(/^\/hummel-home\//,'')||'index.html';
+  const relative=new URL(req.url,'http://localhost').pathname.replace(appScope,'')||'index.html';
   const file=path.join(dir,relative);
   if(!file.startsWith(dir+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile()){res.writeHead(404).end();return}
   res.setHeader('Content-Type',({'.html':'text/html','.js':'text/javascript','.css':'text/css','.webmanifest':'application/manifest+json'})[path.extname(file)]||'application/octet-stream');
@@ -24,28 +27,35 @@ const state='hhapp_'+'s'.repeat(43),code='synthetic-outlook-code';
  let browser;
  try{
   browser=await launchBrowser();
-  const url='http://127.0.0.1:'+server.address().port+'/hummel-home/';
-  const context=await browser.newContext({viewport:{width:390,height:844}});
+  const url='http://127.0.0.1:'+server.address().port+appScope;
+  const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true});
   await context.route('**/*',route=>new URL(route.request().url()).hostname==='127.0.0.1'?route.continue():route.abort('blockedbyclient'));
   await context.routeWebSocket('**/*',socket=>socket.close());
-  await context.addInitScript(redirectFixtureAPI);
+  await context.addInitScript(redirectFixtureAPI,backend);
   const page=await context.newPage();
   page.setDefaultTimeout(10000);
   const openCalendar=async()=>{
    await page.getByRole('button',{name:'Open Settings',exact:true}).click();
    await page.getByRole('button',{name:/^Calendar /}).click();
   };
-  await page.addInitScript(value=>{
+  const tapCalendarIcon=async branch=>{
+   const icon=branch.locator('.calendar-map-provider-icon');
+   await icon.waitFor();
+   const box=await icon.boundingBox();
+   assert.ok(box,'The provider icon is visible inside its tile');
+   await page.touchscreen.tap(box.x+box.width/2,box.y+box.height/2);
+  };
+  await page.addInitScript(({value,key})=>{
    if(!sessionStorage.getItem('outlook-fixture')){
-    localStorage.setItem('hh-test:hh-test:home-together-auth',JSON.stringify(value));
+    localStorage.setItem(key,JSON.stringify(value));
     sessionStorage.setItem('outlook-fixture','1');
    }
-  },session);
+  }, {value:session,key:liveBuild?'home-together-auth':'hh-test:hh-test:home-together-auth'});
   const calls=[],calendars=[{id:'calendar=existing',name:'Existing family calendar'}];
   const family={id:'calendar=family',name:'HH Family'},googleChoice={id:'existing-google',name:'Original Google calendar'};
   const googleCalls=[];
   let googleExisting=false, oldGoogleCopy=false, legacyDisconnects=0, householdRole='member';
-  let status={available:true,active:false};
+  let status={available:false,active:false},failOutlookStatus=false;
   let googleStatus={available:true,configured:true,twoWayAvailable:true,connected:false,status:'off'};
   setFixtureHandler(async route=>{
    const req=route.request(),target=new URL(req.url()),resource=target.pathname.split('/').pop();
@@ -55,6 +65,10 @@ const state='hhapp_'+'s'.repeat(43),code='synthetic-outlook-code';
     assert.equal(req.headers().authorization,'Bearer '+session.access_token);
     assert.equal(payload.householdId,householdId);
     calls.push(payload);
+    if(payload.action==='status'&&failOutlookStatus){
+     failOutlookStatus=false;
+     return route.fulfill({status:503,json:{error:'Status check failed'}});
+    }
     if(payload.action==='authorize')return route.fulfill({status:200,json:{url:'https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize'}});
     if(payload.action==='complete'){
      assert.deepEqual([payload.state,payload.code],[state,code]);
@@ -83,7 +97,7 @@ const state='hhapp_'+'s'.repeat(43),code='synthetic-outlook-code';
     if(payload?.action==='personal_complete'){
      googleCalls.push(payload.action);
      googleStatus=googleExisting?{...googleStatus,choices:[googleChoice]}:
-      {...googleStatus,connected:true,status:'pending',twoWay:{enabled:true,ready:false},copyReminders:false};
+      {...googleStatus,connected:true,status:'up_to_date',twoWay:{enabled:true,ready:true},copyReminders:false};
     }
     if(payload?.action==='personal_existing_connect'){
      assert.equal(payload.calendarId,googleChoice.id);
@@ -122,6 +136,25 @@ const state='hhapp_'+'s'.repeat(43),code='synthetic-outlook-code';
   }));
   await page.goto(url);
   await openCalendar();
+  const syncMap=page.getByRole('region',{name:'Family calendar',exact:true});
+  const googleBranch=syncMap.locator('.calendar-map-google');
+  const outlookBranch=syncMap.locator('.calendar-map-outlook');
+  await googleBranch.getByText('Not connected',{exact:true}).waitFor();
+  await outlookBranch.getByText('Unavailable',{exact:true}).waitFor();
+  await tapCalendarIcon(outlookBranch);
+  await page.getByText(liveBuild?/Outlook sync is unavailable for this HH account/:/Outlook sync on HH TEST requires the designated Outlook test account/).waitFor();
+  assert.ok(calls.every(call=>call.action==='status'),'Ineligible accounts can open help without starting Outlook sign-in');
+  status={available:true,active:false};
+  failOutlookStatus=true;
+  await page.reload();
+  await openCalendar();
+  await outlookBranch.getByText('Couldn’t check',{exact:true}).waitFor();
+  await tapCalendarIcon(outlookBranch);
+  await outlookBranch.getByText('Not connected',{exact:true}).waitFor();
+  await page.setViewportSize({width:320,height:700});
+  const noOverflow=await page.locator('.settings-content').evaluate(content=>content.scrollWidth<=content.clientWidth);
+  assert.ok(noOverflow,'Sync map fits a 320px phone without horizontal scrolling');
+  await page.setViewportSize({width:390,height:844});
   await page.getByRole('button',{name:'Calendar setup & import guides',exact:true}).click();
   const guide=page.getByRole('region',{name:'HH tutorials',exact:true});
   await guide.getByRole('heading',{name:'Written guides & phone setup',exact:true}).click();
@@ -134,7 +167,8 @@ const state='hhapp_'+'s'.repeat(43),code='synthetic-outlook-code';
   await guide.getByRole('button',{name:'Open calendar settings',exact:true}).click();
   const card=page.locator('.settings-calendar-card').filter({has:page.getByRole('heading',{name:'Outlook Calendar',exact:true})});
   assert.equal(await card.getByRole('button',{name:'Send HH events to Outlook',exact:true}).count(),0);
-  await card.getByRole('button',{name:'Use both HH and Outlook',exact:true}).click();
+  await outlookBranch.getByRole('button',{name:'Connect Outlook',exact:true}).waitFor();
+  await tapCalendarIcon(outlookBranch);
   const finish=page.getByRole('dialog',{name:'Finish calendar setup',exact:true});
   const connected=page.getByRole('dialog',{name:'Calendar connected',exact:true});
   const connect=finish.getByRole('button',{name:'Start two-way sync',exact:true});
@@ -148,22 +182,35 @@ const state='hhapp_'+'s'.repeat(43),code='synthetic-outlook-code';
   await card.getByText('Signed in to Microsoft',{exact:true}).waitFor();
   await card.getByRole('button',{name:'Create HH Family calendar',exact:true}).click();
   await card.getByText('HH Family is selected. Confirm sharing to finish setup.',{exact:true}).waitFor();
-  assert.equal(await card.getByLabel('Outlook calendar',{exact:true}).inputValue(),family.id);
-  assert.equal(await connect.isDisabled(),true,'Outlook requires explicit sharing confirmation');
-  await finish.getByRole('checkbox',{name:/I agree to share eligible events/}).check();
+  const outlookPicker=card.getByLabel('Outlook calendar',{exact:true});
+  const outlookConsent=card.getByRole('checkbox',{name:/I agree to share eligible events.*Google calendars/});
+  assert.equal(await outlookPicker.inputValue(),family.id);
+  assert.ok(await connect.isDisabled());
+  await card.getByText(/Microsoft receives eligible HH events, including events shared from Google Calendar/).waitFor();
+  await outlookConsent.check();
+  assert.ok(await connect.isEnabled());
+  await outlookPicker.selectOption(calendars[0].id);
+  assert.ok(await connect.isDisabled());
+  assert.equal(await outlookConsent.isChecked(),false);
+  await outlookPicker.selectOption(family.id);
+  await outlookConsent.check();
+  assert.ok(await connect.isEnabled());
   await connect.click();
   await connected.locator('p').filter({hasText:/HH Family.*Syncing both ways/}).waitFor();
   await connected.getByRole('button',{name:'Close',exact:true}).click();
   await openCalendar();
-  await card.getByRole('button',{name:'Sync now',exact:true}).click();
+  await outlookBranch.getByText('Two-way sync',{exact:true}).waitFor();
+  await outlookBranch.getByRole('button',{name:'Sync Outlook',exact:true}).waitFor();
+  await tapCalendarIcon(outlookBranch);
   await card.getByText('Calendar synced.',{exact:true}).waitFor();
   const outlookDisconnect=card.getByRole('button',{name:'Disconnect Outlook',exact:true});
   assert.equal(await outlookDisconnect.isVisible(),false,'Outlook keeps disconnect under connection options');
-  await card.getByText('Connection options',{exact:true}).click();
+  await card.getByText('Outlook connection options',{exact:true}).click();
   await outlookDisconnect.click();
-  await card.getByRole('button',{name:'Use both HH and Outlook',exact:true}).waitFor();
+  await outlookBranch.getByText('Not connected',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Connect Outlook',exact:true}).waitFor();
   assert.deepEqual(calls.map(call=>call.action).filter(action=>action!=='status'),['authorize','complete','create_family','connect','sync','disconnect']);
-  console.log('Outlook browser passed: only two-way setup, focused finish dialog, calendar creation, connection and disconnect.');
+  console.log('Outlook browser passed: two-way setup, focused finish dialog, calendar creation, cross-provider sharing confirmation and disconnect.');
 
   const googleReturn=url+'?personal_calendar=return#'+new URLSearchParams({
    personal_calendar_state:'hhp_'+state,personal_calendar_code:'synthetic-google-code'
@@ -172,19 +219,22 @@ const state='hhapp_'+'s'.repeat(43),code='synthetic-outlook-code';
    contentType:'text/html',body:'<script>location.replace('+JSON.stringify(googleReturn)+')</script>'
   }));
   const googleCard=page.locator('.settings-calendar-card').filter({has:page.getByRole('heading',{name:'My Google Calendar',exact:true})});
-  await googleCard.getByRole('button',{name:'Create an HH calendar in Google',exact:true}).waitFor();
+  const connectGoogle=page.getByRole('button',{name:'Connect Google',exact:true});
+  await connectGoogle.waitFor();
   assert.equal(await googleCard.getByRole('button',{name:'Use an existing Google calendar',exact:true}).count(),0);
   googleStatus={...googleStatus,connected:true,existingSource:true,calendarName:googleChoice.name,status:'reconnect',twoWay:{enabled:true,ready:false}};
   await page.getByRole('button',{name:'Done',exact:true}).click();
   await openCalendar();
-  await googleCard.getByRole('button',{name:'Reconnect my Google Calendar',exact:true}).click();
+  await googleBranch.getByText('Reconnect needed',{exact:true}).waitFor();
+  await googleBranch.getByRole('button',{name:'Reconnect Google',exact:true}).waitFor();
+  await tapCalendarIcon(googleBranch);
   const importGoogle=finish.getByRole('button',{name:'Start two-way sync',exact:true});
   await importGoogle.waitFor();
   assert.equal(await finish.getByRole('heading',{name:'Outlook Calendar'}).count(),0);
   assert.ok(await importGoogle.isDisabled());
   await googleCard.getByLabel('Google calendar',{exact:true}).selectOption(googleChoice.id);
   assert.ok(await importGoogle.isDisabled());
-  await googleCard.getByRole('checkbox',{name:/I agree to share eligible events/}).check();
+  await googleCard.getByRole('checkbox',{name:/I agree to share eligible events.*Outlook calendars/}).check();
   await importGoogle.click();
   await connected.locator('p').filter({hasText:/Original Google calendar.*Syncing both ways/}).waitFor();
   assert.deepEqual(googleCalls,['personal_existing_start','personal_complete','personal_existing_connect']);
@@ -192,17 +242,20 @@ const state='hhapp_'+'s'.repeat(43),code='synthetic-outlook-code';
   await openCalendar();
   const googleDisconnect=googleCard.getByRole('button',{name:'Disconnect my Google Calendar',exact:true});
   assert.equal(await googleDisconnect.isVisible(),false,'Google keeps disconnect under connection options');
-  await googleCard.getByText('Connection options',{exact:true}).click();
+  await googleCard.getByText('Google connection options',{exact:true}).click();
   await googleDisconnect.click();
   await googleCard.getByRole('button',{name:'Disconnect',exact:true}).click();
-  await googleCard.getByRole('button',{name:'Create an HH calendar in Google',exact:true}).click();
+  await googleBranch.getByRole('button',{name:'Connect Google',exact:true}).waitFor();
+  await tapCalendarIcon(googleBranch);
   await connected.getByText('Google Calendar connected for two-way sync.',{exact:true}).waitFor();
   assert.equal(await connected.getByRole('button',{name:'Enable two-way sync'}).count(),0);
   assert.deepEqual(googleCalls.slice(-3),['personal_disconnect','personal_two_way_copy_start','personal_complete']);
   await connected.getByRole('button',{name:'Close',exact:true}).click();
   await openCalendar();
+  await googleBranch.getByText('Two-way sync',{exact:true}).waitFor();
   const reminderOption=googleCard.getByRole('checkbox',{name:'Also remind me in Google Calendar'});
   await reminderOption.waitFor();
+  if(process.env.HH_SYNC_MAP_SCREENSHOT)await page.screenshot({path:process.env.HH_SYNC_MAP_SCREENSHOT});
   assert.equal(await reminderOption.isChecked(),false);
   await reminderOption.click();
   await googleCard.getByText('Google reminders will update as events sync.',{exact:true}).waitFor();
@@ -225,7 +278,7 @@ const state='hhapp_'+'s'.repeat(43),code='synthetic-outlook-code';
   assert.equal(legacyDisconnects,0);
   await disconnectOld.click();
   await confirmation.getByRole('button',{name:'Disconnect',exact:true}).click();
-  await googleCard.getByRole('button',{name:'Create an HH calendar in Google',exact:true}).waitFor();
+  await connectGoogle.waitFor();
   assert.equal(await disconnectOld.count(),0);
   assert.equal(legacyDisconnects,1);
   console.log('Google browser passed: reconnection consent for historical links, new HH calendar with two-way sync from sign-in.');

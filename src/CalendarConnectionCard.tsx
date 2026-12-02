@@ -1,9 +1,9 @@
 import {ArrowLeftRight,ArrowRight,CalendarDays,CalendarRange,ChevronDown} from 'lucide-react';
 import type {ReactNode} from 'react';
 
-export function CalendarProviderHeading({provider}:{provider:'Google'|'Outlook'}){
+export function CalendarProviderHeading({provider,compact=false}:{provider:'Google'|'Outlook';compact?:boolean}){
  const Icon=provider==='Google'?CalendarDays:CalendarRange;
- return <div className="calendar-provider-heading">
+ return <div className={'calendar-provider-heading'+(compact?' calendar-map-sr-only':'')}>
   <span className="calendar-provider-icon"><Icon size={20} aria-hidden="true"/></span>
   <h3>{provider==='Google'?'My Google Calendar':'Outlook Calendar'}</h3>
  </div>;
@@ -17,9 +17,9 @@ export function CalendarSyncSummary({destination,twoWay}:{destination:string;two
  </p>;
 }
 
-export function CalendarConnectionOptions({children}:{children:ReactNode}){
+export function CalendarConnectionOptions({children,label='Connection options'}:{children:ReactNode;label?:string}){
  return <details className="calendar-connection-options">
-  <summary>Connection options <ChevronDown size={15} aria-hidden="true"/></summary>
+  <summary>{label} <ChevronDown size={15} aria-hidden="true"/></summary>
   <div>{children}</div>
  </details>;
 }
