@@ -13,7 +13,7 @@ const test='https://test.hhfamily.ca';
 const householdId='10000000-0000-4000-8000-000000000001';
 const user={id:'10000000-0000-4000-8000-000000000002',email_confirmed_at:'2026-11-01'};
 const calls=[];
-let releasePublished=true, releaseLookupFailed=false;
+let releasePublished=true, releaseLookupFailed=false, remindersReleased=false;
 const supported={
  SUPABASE_URL:project,SUPABASE_SERVICE_ROLE_KEY:'fixture-only',
  GOOGLE_CALENDAR_CLIENT_ID:'fixture-google',GOOGLE_CALENDAR_CLIENT_SECRET:'fixture-secret',
@@ -24,6 +24,12 @@ const mock={
  from:()=>({select(){return this},eq(){return this},maybeSingle:async()=>({data:{user_id:user.id,role:'owner'},error:null})}),
  rpc:async (fn,payload)=>{
   if(fn==='hh_calendar_sync_release_published')return {data:releasePublished,error:releaseLookupFailed?{message:'Unavailable'}:null};
+  if(fn==='hh_google_reminders_release_published')return {data:remindersReleased,error:null};
+  if(fn==='personal_calendar_service'&&payload.action==='status')return {data:{connected:true,copyReminders:false,status:'up_to_date'}};
+  if(fn==='personal_calendar_service'&&payload.action==='reminder_preference_set'){
+   calls.push({fn,...payload});
+   return {data:{copyReminders:payload.payload.enabled,status:'pending'}};
+  }
   calls.push({fn,...payload});return {data:{},error:null};
  },
 };
@@ -97,6 +103,15 @@ assert.equal(calls.length,previousCalls);
 const shared=await send(outlook,outlookBase,live,'connect',{calendarId:'fixture-calendar',importEvents:true,acknowledgeShared:true});
 assert.equal(shared.status,200);
 assert.equal(calls.at(-1).action,'connect');
+assert.equal('copyReminders' in await (await send(google,googleBase,live,'personal_status')).json(),false);
+const lockedReminder=await send(google,googleBase,live,'personal_reminder_preference_set',{enabled:true});
+assert.equal(lockedReminder.status,409);
+assert.equal(calls.some(call=>call.action==='reminder_preference_set'),false);
+remindersReleased=true;
+assert.equal((await (await send(google,googleBase,live,'personal_status')).json()).copyReminders,false);
+assert.deepEqual(await (await send(google,googleBase,live,'personal_reminder_preference_set',{enabled:true,userId:'forged'})).json(),
+ {copyReminders:true,status:'pending'});
+assert.equal(calls.at(-1).payload.userId,user.id);
 releasePublished=false;
 for(const [handler,base,statusAction,connectAction] of [
  [google,googleBase,'personal_status','personal_two_way_copy_start'],[outlook,outlookBase,'status','authorize'],

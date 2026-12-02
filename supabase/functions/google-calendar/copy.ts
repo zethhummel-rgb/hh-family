@@ -2,7 +2,8 @@ import {nativeInstant,localDate,occurrenceForDate,type NativeEvent} from './nati
 import {validateRecurrence} from './recurrence.ts';
 import {encodePersonIds,decodePersonIds} from './tags.ts';
 import {readReminder} from './reminders.ts';
-import {calendarReminders} from '../event-reminders/logic.ts';
+import {calendarReminders,recipients} from '../event-reminders/logic.ts';
+import {googleAlertPatch} from './reminderCopy.ts';
 
 export class CopyError extends Error{
  constructor(public code:'reconnect'|'retry'|'needs_attention'|'missing'|'conflict'|'budget'|'sync_expired'){super(code)}
@@ -16,6 +17,14 @@ export function googleCopy(e:NativeEvent){
   end:e.all_day?{date:e.end_date}:{dateTime:iso(e.ends_at),timeZone:'America/Toronto'},
   recurrence:e.recurrence||[],extendedProperties:{shared:{hummel_person:e.person,hummel_people:e.person_ids==null?'':encodePersonIds(e.person_ids),
    hummel_reminder:e.reminder_minutes==null?'':String(e.reminder_minutes),hummel_reminder_30:e.reminder_30_enabled===false?'off':'on',hh_source:'native',hh_event_id:e.series_id||e.id}}};
+}
+function copyPayload(event:NativeEvent,remote:any,copyAlerts?:boolean,occurrence=false){
+ const {recurrence,...base}=googleCopy(event);
+ const {reminders,privateProperties}=copyAlerts===undefined?{}:googleAlertPatch(event,remote,copyAlerts);
+ return {...base,...(occurrence?{}:{recurrence}),...(reminders?{reminders}:{}),
+  extendedProperties:{...remote?.extendedProperties,
+   shared:{...remote?.extendedProperties?.shared,...base.extendedProperties.shared},
+   ...(privateProperties?{private:{...remote?.extendedProperties?.private,...privateProperties}}:{})}};
 }
 function date(value:unknown){
  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value)||new Date(value+'T12:00:00Z').toISOString().slice(0,10)!==value)throw new CopyError('needs_attention');
@@ -158,6 +167,16 @@ export async function runCalendarCopy(admin:any,hid:string,config:{clientId:stri
   const connection=personalUserId?await rpc('credentials'):
    (await admin.rpc('calendar_service',{action:'connection_get',payload:{householdId:hid}})).data;
   if(!connection?.refreshToken||!config.clientId||!config.clientSecret)throw new CopyError('reconnect');
+  const reminderPreference=!existingSource&&personalUserId&&typeof connection.copyReminders==='boolean'
+   ?connection.copyReminders:undefined;
+  const [members,people]=reminderPreference&&claim.work.length?await Promise.all([
+   admin.from('household_members').select('user_id,display_name').eq('household_id',hid),
+   admin.from('household_people').select('id,display_name,linked_user_id').eq('household_id',hid),
+  ]):[];
+  if(members?.error||people?.error)throw new CopyError('retry');
+  const copyAlerts=(event:NativeEvent)=>reminderPreference===true
+   ?recipients(event,members?.data??[],people?.data??[]).includes(personalUserId!)
+   :reminderPreference;
   budget();requests++;
   const token=await fetcher('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
    body:new URLSearchParams({client_id:config.clientId,client_secret:config.clientSecret,refresh_token:connection.refreshToken,grant_type:'refresh_token'}),signal:AbortSignal.timeout(8000)});
@@ -241,10 +260,10 @@ export async function runCalendarCopy(admin:any,hid:string,config:{clientId:stri
      catch(e){if(!(e instanceof CopyError)||e.code!=='missing')throw e;if(link.synced_version!=null)rotate=true}
      if(rotate){link=await rpc('prepare',{...args,shape:copyShape(event),dates,rotate:true});if(!link)continue;
       for(const gid of link.retired_ids||[]){await remove(gid);await rpc('retired_done',{...args,googleId:gid})}existing=null}
-     const body=googleCopy(event);
+     const body=copyPayload(event,existing,copyAlerts(event));
      if(existingSource&&existing&&(!canShareGoogleEntry(existing)||!existing.etag))throw new CopyError('needs_attention');
      try{
-      if(existing)await request(base+'/'+encodeURIComponent(link.google_id),'PATCH',{...body,extendedProperties:{...existing.extendedProperties,shared:{...existing.extendedProperties?.shared,...body.extendedProperties.shared}}},existingSource?existing.etag:undefined);
+      if(existing)await request(base+'/'+encodeURIComponent(link.google_id),'PATCH',body,existingSource||body.reminders?existing.etag:undefined);
       else await request(base,'POST',{...body,id:link.google_id});
      }catch(e){
       if(e instanceof CopyError&&e.code==='conflict'){
@@ -265,9 +284,10 @@ export async function runCalendarCopy(admin:any,hid:string,config:{clientId:stri
       if(instance){
        const change=event.exceptions?.[day];
        if(change===null){if(instance.status!=='cancelled')await remove(instance.id)}
-       else {const body=googleCopy({...original,...(change||{}),recurrence:[]});delete (body as any).recurrence;
+       else {const occurrence={...original,...(change||{}),recurrence:[]};
+        const body=copyPayload(occurrence,instance,copyAlerts(occurrence),true);
         if(existingSource&&(!canShareGoogleEntry(instance)||!instance.etag))throw new CopyError('needs_attention');
-        await request(base+'/'+encodeURIComponent(instance.id),'PATCH',{...body,extendedProperties:{...instance.extendedProperties,shared:{...instance.extendedProperties?.shared,...body.extendedProperties.shared}}},existingSource?instance.etag:undefined)}
+        await request(base+'/'+encodeURIComponent(instance.id),'PATCH',body,existingSource||body.reminders?instance.etag:undefined)}
       }else if(event.exceptions?.[day]!==undefined)throw new CopyError('needs_attention');
      }
      await rpc('date_done',{...args,date:day});

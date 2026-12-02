@@ -16,9 +16,9 @@ const CALLBACK=PROJECT+'/functions/v1/google-calendar/callback';
 const personalConfig={app:APP,callback:CALLBACK,clientId:ID,clientSecret:SECRET};
 const admin=createClient(PROJECT,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false,autoRefreshToken:false}});
 const appAddress=Deno.env.get('SUPABASE_URL')==='https://njpdqiwrwgoothkstoql.supabase.co'?'https://app.hhfamily.ca':'';
-async function personalSyncReleased(){
+async function personalSyncReleased(gate='hh_calendar_sync_release_published'){
  if(!appAddress||Deno.env.get('HH_GOOGLE_TWO_WAY_ENABLED')==='false')return false;
- const result=await admin.rpc('hh_calendar_sync_release_published');
+ const result=await admin.rpc(gate);
  return !result.error&&result.data===true;
 }
 const hash=async(s:string)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))).map(b=>b.toString(16).padStart(2,'0')).join('');
@@ -131,11 +131,16 @@ Deno.serve(async(req:Request)=>{
    }
    return json(await twoWay('status'));
   }
+  if(b.action==='personal_reminder_preference_set'&&!await personalSyncReleased('hh_google_reminders_release_published')){
+   return json({error:'The Google reminder option is waiting for the HH update.'},409);
+  }
   if(['personal_status','personal_start','personal_complete','personal_disconnect'].includes(b.action)||
-    (twoWayEnabled&&['personal_existing_start','personal_existing_connect','personal_existing_cancel','personal_two_way_copy_start'].includes(b.action))){
+    (twoWayEnabled&&['personal_existing_start','personal_existing_connect','personal_existing_cancel','personal_two_way_copy_start','personal_reminder_preference_set'].includes(b.action))){
    const result=await handlePersonalCalendar(admin,b,auth.data.user.id,{...personalConfig,twoWayEnabled,customAppOrigin:fromAppAddress});
    if(twoWayEnabled&&b.action==='personal_status'&&result.connected){
-    return json({...result,twoWay:await twoWay('status')});
+    const {copyReminders,...status}=result;
+    const exposeReminders=typeof copyReminders==='boolean'&&await personalSyncReleased('hh_google_reminders_release_published');
+    return json({...status,...(exposeReminders?{copyReminders}:{}),twoWay:await twoWay('status')});
    }
    return json(result);
   }

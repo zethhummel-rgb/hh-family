@@ -52,6 +52,8 @@
 .settings-calendar-card .calendar-provider-actions .button,.settings-calendar-card .calendar-enable-sync .button{margin:0;min-height:44px}
 .calendar-action-status,.calendar-enable-sync p,.calendar-connection-help p{font-size:12px;line-height:1.6;color:var(--muted)}
 .calendar-enable-sync{margin-top:13px}.calendar-enable-sync p{margin:0 0 8px}
+.calendar-reminder-option{display:flex;align-items:center;gap:9px;min-height:44px;cursor:pointer}
+.calendar-reminder-option input{width:18px;height:18px;margin:0;flex:none}
 .calendar-connection-options,.calendar-connection-help{border-top:1px solid var(--line);margin-top:12px}
 .calendar-connection-options summary,.calendar-connection-help summary{display:flex;align-items:center;gap:6px;min-height:44px;color:var(--teal);cursor:pointer;font-size:13px;list-style:none}
 .calendar-connection-options summary::-webkit-details-marker,.calendar-connection-help summary::-webkit-details-marker{display:none}

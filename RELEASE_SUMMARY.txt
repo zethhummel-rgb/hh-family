@@ -1,1 +1,1 @@
-Delete unused pilot invitations and dismiss unwanted join requests from Admin.
+Choose to also receive reminders for your timed HH events in your connected Google Calendar.

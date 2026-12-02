@@ -7,7 +7,7 @@ type Connection={
  configured:boolean;available:boolean;twoWayAvailable?:boolean;usesExistingCopy:boolean;connected:boolean;
  status:'off'|'pending'|'up_to_date'|'reconnect'|'needs_attention'|'retry';
  twoWay?:{enabled:boolean;ready:boolean};
- existingSource?:boolean;calendarName?:string;choices?:{id:string;name:string}[];
+ existingSource?:boolean;calendarName?:string;choices?:{id:string;name:string}[];copyReminders?:boolean|null;
 };
 const labels={
  off:'Google Calendar is off',pending:'Updating your Google copy',up_to_date:'Google copy is up to date',
@@ -21,6 +21,7 @@ export default function PersonalGoogleCalendar({householdId,userId,returnResult,
  const [error,setError]=useState(''),[notice,setNotice]=useState('');
  const [selected,setSelected]=useState(''),[share,setShare]=useState(false);
  const pickerId=useId();
+ const reminderHelpId=useId();
  const request=(action:string,payload:Record<string,unknown>={})=>googleRequest('personal_'+action,{householdId,...payload});
  const [retry,setRetry]=useState(0);
  useEffect(()=>{
@@ -83,6 +84,16 @@ export default function PersonalGoogleCalendar({householdId,userId,returnResult,
    setConnection(current=>current?{...current,twoWay}:null);
   }catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
+ async function changeReminderPreference(enabled:boolean){
+  setBusy(true);setError('');setNotice('');
+  try{
+   const result=await request('reminder_preference_set',{enabled});
+   if(result.copyReminders!==enabled)throw Error('HH could not confirm your reminder setting. Try again.');
+   setConnection(current=>current?{...current,copyReminders:enabled,status:result.status}:null);
+   setNotice(enabled?'Google reminders will update as events sync.':'HH will remove its copied reminders as events sync.');
+  }catch(e){setError((e as Error).message)}
+  finally{setBusy(false)}
+ }
  if(connection?.usesExistingCopy)return null;
  return <div className="settings-detail-card settings-calendar-card">
   <CalendarProviderHeading provider="Google"/>
@@ -124,6 +135,14 @@ export default function PersonalGoogleCalendar({householdId,userId,returnResult,
    {connection.twoWay&&!connection.twoWay.enabled&&<div className="calendar-enable-sync">
     <p>Eligible changes from Google can update shared HH events and appear on connected Outlook calendars.</p>
     <button type="button" className="button soft" disabled={busy} onClick={()=>void updateTwoWay(true)}>Enable two-way sync</button>
+   </div>}
+   {connection.twoWay?.enabled&&typeof connection.copyReminders==='boolean'&&<div className="calendar-enable-sync">
+    <label className="calendar-reminder-option">
+     <input type="checkbox" checked={connection.copyReminders} disabled={busy} aria-describedby={reminderHelpId}
+      onChange={event=>void changeReminderPreference(event.target.checked)}/>
+     <span>Also remind me in Google Calendar</span>
+    </label>
+    <p id={reminderHelpId}>Copy reminder times for timed events that would alert you in HH. Reminders customized in Google stay in effect. Enable Google Calendar notifications on your device to receive them.</p>
    </div>}
    <CalendarConnectionOptions>
     {connection.status!=='reconnect'&&<button type="button" disabled={busy} onClick={()=>void connect(connection.existingSource?'existing_start':'start')}>Reconnect my Google Calendar</button>}

@@ -3,12 +3,27 @@ const read=p=>fs.readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const uri=s=>'data:text/javascript;base64,'+Buffer.from(ts.transpileModule(s,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText).toString('base64');
 const base='supabase/functions/google-calendar/';
 const recurrence=uri(read(base+'recurrence.ts')),native=uri(read(base+'native.ts').replace("'./recurrence.ts'",JSON.stringify(recurrence)));
+const logic=uri(read('supabase/functions/event-reminders/logic.ts'));
+const alerts=uri(read(base+'reminderCopy.ts').replace("'../event-reminders/logic.ts'",JSON.stringify(logic)));
 let source=read(base+'copy.ts');
-for(const [path,url] of [['./native.ts',native],['./recurrence.ts',recurrence],['./tags.ts',uri(read(base+'tags.ts'))],['./reminders.ts',uri(read(base+'reminders.ts'))],['../event-reminders/logic.ts',uri(read('supabase/functions/event-reminders/logic.ts'))]])source=source.replace(JSON.stringify(path).replaceAll('"',"'"),JSON.stringify(url));
+for(const [path,url] of [['./native.ts',native],['./recurrence.ts',recurrence],['./tags.ts',uri(read(base+'tags.ts'))],['./reminders.ts',uri(read(base+'reminders.ts'))],['../event-reminders/logic.ts',logic],['./reminderCopy.ts',alerts]])source=source.replace(JSON.stringify(path).replaceAll('"',"'"),JSON.stringify(url));
 const {runCalendarCopy,prepareGoogleTransfer,transferReminderAliases,copyShape,googleCopy,googleCalendarChanges}=await import(uri(source));
 const {occurrenceForDate}=await import(native);
 const hid='11111111-1111-4111-8111-111111111111',id='22222222-2222-4222-8222-222222222222',person='33333333-3333-4333-8333-333333333333';
 const master={id,title:'Family plan',description:'Keep the notes',location:'Home',person:'Family member',person_ids:[person],reminder_minutes:1020,reminder_30_enabled:false,starts_at:'2026-10-25T14:00:00.000Z',ends_at:'2026-10-25T15:00:00.000Z',all_day:false,start_date:null,end_date:null,version:3,recurrence:['RRULE:FREQ=WEEKLY;INTERVAL=1;COUNT=3'],exceptions:{'2026-11-01':null,'2026-11-08':{title:'Moved plan',description:'Keep changed notes',location:'Park',person:'Everyone',person_ids:[],reminder_minutes:15,reminder_30_enabled:true,starts_at:'2026-11-09T20:00:00.000Z',ends_at:'2026-11-09T21:00:00.000Z',all_day:false,start_date:null,end_date:null}}};
+const {googleAlertPatch}=await import(alerts);
+const alertEvent={...master,reminder_30_enabled:true,reminder_minutes:10};
+const desired=googleAlertPatch(alertEvent,null,true);
+assert.deepEqual(desired,{reminders:{useDefault:false,overrides:[{method:'popup',minutes:30},{method:'popup',minutes:10}]},
+ privateProperties:{hh_popup_minutes:'10,30'}});
+const mirrored={reminders:desired.reminders,extendedProperties:{private:desired.privateProperties}};
+assert.deepEqual(googleAlertPatch(alertEvent,mirrored,true),{});
+assert.deepEqual(googleAlertPatch(alertEvent,mirrored,false),{reminders:{useDefault:true,overrides:[]},privateProperties:{hh_popup_minutes:null}});
+const custom={useDefault:false,overrides:[{method:'popup',minutes:50}]};
+assert.deepEqual(googleAlertPatch(alertEvent,{...mirrored,reminders:custom},true),{privateProperties:{hh_popup_minutes:null}});
+assert.deepEqual(googleAlertPatch(alertEvent,{reminders:custom},true),{});
+assert.deepEqual(googleAlertPatch({...alertEvent,all_day:true},null,true),{});
+assert.deepEqual(googleAlertPatch({...alertEvent,reminder_30_enabled:false,reminder_minutes:null},null,true),{});
 const oldGoogle={id:'home'+id.replaceAll('-',''),...googleCopy(master),etag:'master-v1',attendees:[{email:'synthetic@example.invalid'}],extendedProperties:{private:{keep:'private'},shared:{...googleCopy(master).extendedProperties.shared,keep:'other shared metadata'}}};
 const cancelled={id:'cancelled-instance',recurringEventId:oldGoogle.id,status:'cancelled',etag:'cancelled-v1',originalStartTime:{dateTime:'2026-11-01T10:00:00-05:00'}};
 const changed={id:'changed-instance',recurringEventId:oldGoogle.id,...googleCopy({...master,...master.exceptions['2026-11-08'],recurrence:[]}),etag:'changed-v1',originalStartTime:{dateTime:'2026-11-08T10:00:00-05:00'}};delete changed.recurrence;
@@ -26,7 +41,7 @@ await assert.rejects(prepareGoogleTransfer(hid,[{...oldGoogle,start:{dateTime:ma
 const expanded={...oldGoogle,id:'google-original-instance',recurringEventId:oldGoogle.id,start:{dateTime:'2026-11-01T10:00:00-05:00'},end:{dateTime:'2026-11-01T11:00:00-05:00'},originalStartTime:{dateTime:'2026-11-01T10:00:00-05:00'}};
 const aliases=transferReminderAliases(transfer.events,[expanded]);assert.equal(aliases.length,1);assert.equal(aliases[0].minutes,1020);assert.match(aliases[0].googleKey,/:2026-11-01T10:00:00-05:00:1020$/);assert.equal(aliases[0].nativeStart,'2026-11-01T15:00:00.000Z');
 
-function fixture({legacy=false,items=original,event=master,googleFailure=false,unsupported=false,changing=false,failAfterInsert=false,ackFailure=false,conflict=false,personalUserId}={}){
+function fixture({legacy=false,items=original,event=master,googleFailure=false,unsupported=false,changing=false,failAfterInsert=false,ackFailure=false,conflict=false,personalUserId,copyReminders}={}){
  const calls=[],provider=[],records=new Map(),queue=event?[{eventId:id,revision:1,event:structuredClone(event)}]:[],links=new Map();
  const calendarId=personalUserId?'personal-'+personalUserId:'server-selected-family';
  let ready=!legacy,archived=null,imported=null,lease=null,finished=null,rotations=0,failedAfterInsert=false,failAck=ackFailure,reads=0,posts=0,phaseFailure=false;
@@ -38,7 +53,7 @@ function fixture({legacy=false,items=original,event=master,googleFailure=false,u
    assert.equal(payload.userId,personalUserId);
    if(action==='credentials'||action==='check_lease'){
     assert.equal(payload.lease,lease);
-    return {data:action==='credentials'?{calendarId,refreshToken:'server-only-credential'}:{}};
+    return {data:action==='credentials'?{calendarId,refreshToken:'server-only-credential',copyReminders}:{}};
    }
   }
   if(name==='calendar_service')return {data:{calendarId,refreshToken:'server-only-credential'},error:null};
@@ -99,8 +114,18 @@ function fixture({legacy=false,items=original,event=master,googleFailure=false,u
   if(method==='PATCH'){records.set(gid,{...(records.get(gid)||{}),...body,etag:'updated'});return Response.json(records.get(gid))}
   throw Error('Unexpected provider operation');
  };
- return {calls,provider,records,queue,links,run:()=>runCalendarCopy({rpc:api},hid,{clientId:'synthetic-client',clientSecret:'synthetic-secret'},fetcher,personalUserId),get ready(){return ready},get archived(){return archived},get imported(){return imported},get finished(){return finished},get posts(){return posts}};
+ const from=table=>({select:()=>({eq:async()=>({data:table==='household_members'?
+  [{user_id:personalUserId,display_name:'Calendar owner'},{user_id:person,display_name:'Family member'}]:[]})})});
+ return {calls,provider,records,queue,links,run:()=>runCalendarCopy({rpc:api,from},hid,{clientId:'synthetic-client',clientSecret:'synthetic-secret'},fetcher,personalUserId),get ready(){return ready},get archived(){return archived},get imported(){return imported},get finished(){return finished},get posts(){return posts}};
 }
+let remindersFixture=fixture({personalUserId:'calendar-owner',copyReminders:true});
+await remindersFixture.run();
+assert.equal(remindersFixture.records.get(oldGoogle.id).reminders,undefined,'Another member’s plan does not copy a reminder to this account');
+assert.deepEqual([...remindersFixture.records.values()].find(e=>e.summary==='Moved plan').reminders?.overrides,
+ [{method:'popup',minutes:30},{method:'popup',minutes:15}],'A changed occurrence uses its own reminders and household assignment');
+remindersFixture=fixture({personalUserId:person,copyReminders:true});
+await remindersFixture.run();
+assert.deepEqual(remindersFixture.records.get(oldGoogle.id).reminders?.overrides,[{method:'popup',minutes:1020}]);
 let f=fixture({legacy:true}),result=await f.run();assert.equal(result.transferred,true);assert.equal(f.ready,true);assert.equal(f.imported.events.length,1);assert.deepEqual(f.archived,original);assert.ok(f.imported.deliveryAliases.length>0);assert.ok(f.provider.every(c=>c.method==='GET'));
 for(const options of [{googleFailure:true},{unsupported:true},{changing:true}]){
  f=fixture({legacy:true,...options});result=await f.run();assert.equal(f.ready,false);assert.equal(f.imported,null);assert.ok(f.finished.error);assert.ok(f.provider.every(c=>c.method==='GET'));

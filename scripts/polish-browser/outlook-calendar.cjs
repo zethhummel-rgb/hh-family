@@ -83,7 +83,7 @@ const state='hhapp_'+'s'.repeat(43),code='synthetic-outlook-code';
     if(payload?.action==='personal_complete'){
      googleCalls.push(payload.action);
      googleStatus=googleExisting?{...googleStatus,choices:[googleChoice]}:
-      {...googleStatus,connected:true,status:'pending',twoWay:{enabled:true,ready:false}};
+      {...googleStatus,connected:true,status:'pending',twoWay:{enabled:true,ready:false},copyReminders:false};
     }
     if(payload?.action==='personal_existing_connect'){
      assert.equal(payload.calendarId,googleChoice.id);
@@ -99,6 +99,10 @@ const state='hhapp_'+'s'.repeat(43),code='synthetic-outlook-code';
     if(payload?.action==='legacy_disconnect'){
      assert.equal(payload.householdId,householdId);
      oldGoogleCopy=false;legacyDisconnects++;
+    }
+    if(payload?.action==='personal_reminder_preference_set'){
+     googleStatus={...googleStatus,copyReminders:payload.enabled};
+     return route.fulfill({status:200,json:{copyReminders:payload.enabled,status:googleStatus.status}});
     }
     data=payload?.action==='personal_status'?googleStatus:payload?.action==='status'?{
      configured:true,connected:false,googleConnected:oldGoogleCopy,nativeReady:true,copyStatus:oldGoogleCopy?'up_to_date':'off',
@@ -186,6 +190,19 @@ const state='hhapp_'+'s'.repeat(43),code='synthetic-outlook-code';
   assert.equal(await connected.getByRole('button',{name:'Enable two-way sync'}).count(),0);
   assert.deepEqual(googleCalls.slice(-3),['personal_disconnect','personal_two_way_copy_start','personal_complete']);
   await connected.getByRole('button',{name:'Close',exact:true}).click();
+  await openCalendar();
+  const reminderOption=googleCard.getByRole('checkbox',{name:'Also remind me in Google Calendar'});
+  await reminderOption.waitFor();
+  assert.equal(await reminderOption.isChecked(),false);
+  await reminderOption.click();
+  await googleCard.getByText('Google reminders will update as events sync.',{exact:true}).waitFor();
+  assert.equal(await reminderOption.isChecked(),true);
+  await page.reload();
+  await openCalendar();
+  await reminderOption.waitFor();
+  assert.equal(await reminderOption.isChecked(),true);
+  await reminderOption.click();
+  await googleCard.getByText('HH will remove its copied reminders as events sync.',{exact:true}).waitFor();
   oldGoogleCopy=true;
   householdRole='owner';
   googleStatus={available:true,configured:true,twoWayAvailable:true,connected:false,status:'off'};
