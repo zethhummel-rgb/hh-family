@@ -1,1 +1,1 @@
-Calendar settings now show your Google and Outlook connections at a glance. Tap either tile to connect, reconnect or sync.
+Admin can nudge pending pilot invitations and see when each reminder was sent.

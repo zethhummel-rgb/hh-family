@@ -11,6 +11,7 @@ export type PilotInvitation = {
   expires_at: string;
   used_at: string | null;
   delivery_status: string | null;
+  last_nudged_at?: string | null;
 };
 export type PilotRequest = {
   id: string;
@@ -76,6 +77,24 @@ export async function sendPilotInvitation(adminClient: AdminClient, token: strin
 }
 
 export const familyAppUrl = new URL(window.location.pathname.endsWith('/') ? '../' : './', window.location.href);
+
+export async function nudgePilotInvitation(adminClient: AdminClient, id: string): Promise<string | undefined> {
+  const {data: auth} = await adminClient.auth.getSession();
+  if (!auth.session) throw Error('Sign in to Admin again.');
+  const invoke = (accessToken: string) => adminClient.functions.invoke('pilot-invite-nudge', {
+    body: {id}, headers: {Authorization: `Bearer ${accessToken}`},
+  });
+  let response = await invoke(auth.session.access_token);
+  if (response.error?.context?.status === 401) {
+    const {data, error} = await adminClient.auth.refreshSession();
+    if (error || data.session?.user.id !== auth.session.user.id) throw Error('Sign in to Admin again.');
+    response = await invoke(data.session.access_token);
+  }
+  if (!response.error && response.data?.sent === true) return;
+  if (!response.error && response.data?.preview === true && /^[a-f0-9]{64}$/.test(response.data.token)) return response.data.token;
+  const details = await response.error?.context?.json?.().catch(() => null);
+  throw Error(details?.error || 'HH could not confirm the nudge. Refresh before trying again.');
+}
 
 export function pilotInvitationUrl(token: string): string {
   const url = new URL(familyAppUrl);

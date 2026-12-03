@@ -5,7 +5,7 @@ import {testEnvironment} from '../config';
 import {appReleaseVersion} from '../releaseVersion';
 import {
   createPilotInvitation, familyAppUrl, getAdminStatus, getDashboard,
-  pilotInvitationUrl, sendPilotInvitation,
+  nudgePilotInvitation, pilotInvitationUrl, sendPilotInvitation,
   type AdminClient, type DashboardSnapshot, type GetAdminClient, type PilotInvitation, type PilotRemoval,
 } from './api';
 import ContentPanel from './ContentPanel';
@@ -219,6 +219,9 @@ function Dashboard({getClient}: {getClient: GetAdminClient}) {
   const [sendError, setSendError] = useState('');
   const [receipt, setReceipt] = useState<Receipt>();
   const [copyMessage, setCopyMessage] = useState('');
+  const [nudging, setNudging] = useState<string>();
+  const [nudgeResult, setNudgeResult] = useState<{message: string; error?: boolean}>();
+  const nudgePending = useRef(false);
   const [removal, setRemoval] = useState<PilotRemoval>();
   const [removing, setRemoving] = useState(false);
   const [removalError, setRemovalError] = useState('');
@@ -308,18 +311,44 @@ function Dashboard({getClient}: {getClient: GetAdminClient}) {
     }
   }
 
+  async function nudge(invite: PilotInvitation) {
+    if (nudgePending.current) return;
+    nudgePending.current = true;
+    setNudging(invite.id);
+    setNudgeResult(undefined);
+    try {
+      const previewToken = await nudgePilotInvitation(await getClient(), invite.id);
+      setReceipt(current => previewToken ? {email: invite.email, token: previewToken, delivery: 'preview'}
+        : current?.email === invite.email ? undefined : current);
+      if (previewToken) setCopyMessage('');
+      setNudgeResult({message: previewToken ? 'TEST nudge prepared. The fresh signup link is ready to copy.' : 'Reminder email submitted for delivery.'});
+    } catch (error) {
+      setNudgeResult({message: error instanceof Error ? error.message : 'HH could not confirm the nudge.', error: true});
+    } finally {
+      await refresh();
+      nudgePending.current = false;
+      setNudging(undefined);
+    }
+  }
+
+  function nudgeButton(invite: PilotInvitation) {
+    return <button type="button" disabled={!!nudging || sending || loading || removing || !!removal}
+      aria-label={`Nudge ${invite.email}`} onClick={() => void nudge(invite)}>{nudging === invite.id ? 'Nudging…' : 'Nudge'}</button>;
+  }
+
   const needle = search.trim().toLowerCase();
   const invitations = snapshot?.invitations.filter((invite) => invite.email.toLowerCase().includes(needle)
     && (filter === 'All' || invitationStatus(invite) === filter)) ?? [];
-  const invitationsByEmail = new Map<string, InviteStatus>();
+  const invitationsByEmail = new Map<string, {invite: PilotInvitation; status: InviteStatus}>();
   for (const invite of snapshot?.invitations ?? []) {
     const status = invitationStatus(invite);
     const current = invitationsByEmail.get(invite.email.toLowerCase());
-    if (!current || current === 'Expired' || status === 'Accepted') invitationsByEmail.set(invite.email.toLowerCase(), status);
+    if (!current || current.status === 'Expired' || status === 'Accepted') invitationsByEmail.set(invite.email.toLowerCase(), {invite, status});
   }
   const requests = (snapshot?.requests ?? [])
     .filter((request) => `${request.name} ${request.email}`.toLowerCase().includes(needle))
-    .map((request) => ({request, status: invitationsByEmail.get(request.email.toLowerCase()) ?? 'New' as const}))
+    .map((request) => ({request, invite: invitationsByEmail.get(request.email.toLowerCase())?.invite,
+      status: invitationsByEmail.get(request.email.toLowerCase())?.status ?? 'New' as const}))
     .filter(({status}) => requestFilter === 'All'
       || (requestFilter === 'Needs invitation' ? needsInvitation(status) : status === requestFilter));
 
@@ -352,6 +381,7 @@ function Dashboard({getClient}: {getClient: GetAdminClient}) {
         </div>}
       </aside>
       <section className="panel records" aria-label="Pilot requests and invitations">
+        {nudgeResult && <p className={nudgeResult.error ? 'message error' : 'message'} role={nudgeResult.error ? 'alert' : 'status'}>{nudgeResult.message}</p>}
         <div className="record-nav">
           <div className="record-view" role="group" aria-label="View">
             <button type="button" aria-pressed={selection === 'requests'} disabled={!!removal} onClick={() => setSelection('requests')}>Join requests</button>
@@ -387,16 +417,18 @@ function Dashboard({getClient}: {getClient: GetAdminClient}) {
         {snapshot && selection === 'requests' && <>
           {!requests.length && !loading && <p className="empty">{requestFilter !== 'All' || needle ? 'No requests match these filters.' : 'New invitation requests from the HH website will appear here.'}</p>}
           <ul className="record-list">
-            {requests.map(({request, status}) => <li key={request.id}>
+            {requests.map(({request, status, invite}) => <li key={request.id}>
                 <div className="record-main">
                   <strong>{request.name}</strong>
                   <span>{request.email}</span>
                   <span className="detail">{showDate(request.received_at)}</span>
+                  {invite?.last_nudged_at && <span className="detail">Last nudged {showDate(invite.last_nudged_at)}</span>}
                   {request.heard_from && <span className="detail">Heard about HH through {request.heard_from}</span>}
                   {request.pilot_interest && <span className="detail">Pilot interest · {request.pilot_interest}</span>}
                   {request.message && <p className="request-note">{request.message}</p>}
                 </div>
                 <div className="record-actions"><Status value={status} />
+                  {status === 'Pending' && invite && nudgeButton(invite)}
                   {needsInvitation(status) && <button type="button" aria-label={`Invite ${request.name}`} onClick={() => {
                     setEmail(request.email);
                     document.getElementById('recipient')?.focus();
@@ -417,10 +449,12 @@ function Dashboard({getClient}: {getClient: GetAdminClient}) {
                   <strong>{invite.email}</strong>
                   <span className="detail">Created {showDate(invite.created_at)}</span>
                   {status === 'Pending' && <span className="detail">Expires {showDate(invite.expires_at)}</span>}
+                  {invite.last_nudged_at && <span className="detail">Last nudged {showDate(invite.last_nudged_at)}</span>}
                   {invite.used_at && <span className="detail">Accepted {showDate(invite.used_at)}</span>}
                   {invite.delivery_status && emailStatus[invite.delivery_status] && <span className="detail">{emailStatus[invite.delivery_status]}</span>}
                 </div>
                 <div className="record-actions"><Status value={status} />
+                  {status === 'Pending' && nudgeButton(invite)}
                   {!invite.used_at && <button type="button" disabled={sending || loading || removing} aria-label={`Delete invitation for ${invite.email}`}
                     onClick={(event) => askToRemove({action: 'delete_invite', id: invite.id, email: invite.email}, event.currentTarget)}>Delete invitation</button>}
                 </div>

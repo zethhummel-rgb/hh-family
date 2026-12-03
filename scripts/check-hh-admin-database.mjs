@@ -52,6 +52,7 @@ try{
   await db.exec(read(`supabase/migrations/${name}.sql`));
  }
  await db.exec(read('supabase/migrations/20261201223636_hh_admin_invitation_removal.sql'));
+ await db.exec(read('supabase/migrations/20261203120000_hh_admin_pilot_nudge.sql'));
  await db.exec("insert into private.hh_seasonal_palettes(palette,enabled) values('winter',true)");
  await db.exec(read('supabase/migrations/20261126230000_hh_seasonal_palette_schedule.sql'));
  assert.deepEqual((await db.query('select * from private.hh_seasonal_palettes')).rows,[
@@ -261,6 +262,33 @@ try{
  const disposableEmail='unused-pilot@hh-qa.invalid';
  const disposableToken=(await dashboard('create_invite',{email:disposableEmail})).token;
  const disposableId=(await dashboard('snapshot')).invitations.find(row=>row.email===disposableEmail).id;
+ const nudge=(action,id=disposableId,actor=roles.admin,aal='aal2',claim=null)=>
+  value('select public.hh_pilot_nudge_service($1,$2,$3,$4,$5)',[action,actor,aal,id,claim]);
+ await assert.rejects(nudge('claim'),/permission denied/);
+ await asService();
+ assert.equal((await nudge('claim',disposableId,roles.owner)).status,'forbidden');
+ assert.equal((await nudge('claim',disposableId,roles.admin,'aal1')).status,'forbidden');
+ assert.equal((await nudge('claim',invitation.id)).status,'unavailable');
+ const first=await nudge('claim');
+ assert.equal(first.status,'claimed');
+ assert.equal(first.email,disposableEmail);
+ assert.notEqual(first.token,disposableToken);
+ assert.equal((await nudge('claim')).status,'cooldown');
+ await value("select public.invitation_registration('pilot',$1)",[disposableToken]);
+ assert.equal((await nudge('failed',disposableId,roles.admin,'aal2',first.claim)).status,'cleared');
+ await value("select public.invitation_registration('pilot',$1)",[disposableToken]);
+ await db.exec('reset role;');
+ await db.query("update private.pilot_invites set nudge_attempt_at=now()-interval '3 minutes' where id=$1",[disposableId]);
+ await asService();
+ const replacement=await nudge('claim');
+ assert.equal((await nudge('sent',disposableId,roles.admin,'aal2',replacement.claim)).status,'nudged');
+ assert.equal((await nudge('sent',disposableId,roles.admin,'aal2',replacement.claim)).status,'nudged');
+ await assert.rejects(value("select public.invitation_registration('pilot',$1)",[disposableToken]),/unavailable|invalid|expired/i);
+ await value("select public.invitation_registration('pilot',$1)",[replacement.token]);
+ await as('admin','aal2');
+ const afterNudge=await dashboard('snapshot');
+ assert.equal(afterNudge.capacity.used,3);
+ assert.ok(afterNudge.invitations.find(row=>row.id===disposableId).last_nudged_at);
  await as('admin');
  await assert.rejects(dashboard('delete_invite',{id:disposableId}),/Verify your second factor/);
  await as('otherHost','aal2');
