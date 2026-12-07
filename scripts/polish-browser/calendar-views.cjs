@@ -107,9 +107,10 @@ let server,browser,page,serve=true,writes=0,failWrites=false,failHolidaySave=fal
  pass('Compact action row replaces the title; filter opens on demand without a native picker, restores focus, marks selection, clears and fits narrow phones');
 
  const view=page.getByRole('group',{name:'Calendar view',exact:true});
- assert.deepEqual(await view.getByRole('button').allTextContents(),['Agenda','3 Day','Month']);
+ const viewNames=['Agenda','3 Day','7 Day','Month'];
+ assert.deepEqual(await view.getByRole('button').allTextContents(),viewNames);
  assert.equal(await view.getByRole('button',{name:'Agenda',exact:true}).getAttribute('aria-pressed'),'true');
- await page.getByRole('button',{name:/Midnight finish/}).waitFor();pass('Agenda opens with all three view buttons in requested order');
+ await page.getByRole('button',{name:/Midnight finish/}).waitFor();pass('Agenda opens with all four view buttons in order');
  await view.getByRole('button',{name:'3 Day',exact:true}).click();
  const days=page.locator('.three-day-agenda .agenda-day');
  assert.deepEqual(await days.evaluateAll(es=>es.map(e=>e.dataset.date)),['2026-11-30','2026-12-01','2026-12-02']);
@@ -119,18 +120,50 @@ let server,browser,page,serve=true,writes=0,failWrites=false,failHolidaySave=fal
  assert.equal(await dec.getByRole('button',{name:/Until 2:00.*Overnight trip/i}).count(),1);
  assert.equal(await page.locator('[data-date="2026-12-02"]').getByRole('button').count(),0);
  assert.equal(await nov.getByRole('button').first().locator('.agenda-event-copy>b').innerText(),'Two day holiday');pass('All-day order, midnight exclusion, overnight continuation and empty day are correct');
+ await view.getByRole('button',{name:'7 Day',exact:true}).click();
+ const week=page.getByRole('group',{name:'Seven day calendar',exact:true});
+ const weekDates=()=>week.locator('.agenda-day').evaluateAll(rows=>rows.map(row=>row.dataset.date));
+ const sevenFrom=date=>Array.from({length:7},(_,i)=>agendaShift(date,i));
+ assert.deepEqual(await weekDates(),sevenFrom('2026-11-30'));
+ const strip=week.getByRole('group',{name:'Open a day'});
+ assert.equal(await strip.getByRole('button').count(),7);
+ assert.equal(await week.locator('[data-date="2026-12-02"] .agenda-no-plans').innerText(),'No plans');
+ await strip.getByRole('button',{name:/View Tuesday, December 1,/}).click();
+ await page.getByRole('dialog').getByRole('button',{name:/Overnight trip/}).click();
+ await page.getByRole('button',{name:'Close event details'}).click();
+ await page.getByRole('dialog').getByRole('heading',{name:'Tuesday, December 1'}).waitFor();
+ await page.getByRole('button',{name:'Close day plans'}).click();
+ await strip.getByRole('button',{name:/View Wednesday, December 2,.*0 events/}).click();
+ await page.getByRole('dialog').getByRole('button',{name:'Add event'}).click();
+ assert.equal(await page.getByLabel('Starts',{exact:true}).inputValue(),'2026-12-02');
+ await page.getByRole('button',{name:'Close event editor'}).click();
+ assert.deepEqual(await weekDates(),sevenFrom('2026-11-30'));
+ await page.getByRole('button',{name:'Next week',exact:true}).click();
+ assert.deepEqual(await weekDates(),sevenFrom('2026-12-07'));
+ await week.getByRole('button',{name:/Weekly piano/}).waitFor();
+ await page.getByRole('button',{name:'Previous week',exact:true}).click();
+ await week.getByRole('button',{name:/Riley football practice/}).waitFor();
+ await filter.click();await page.getByRole('dialog',{name:'Filter calendar'}).getByRole('button',{name:'Riley Morgan',exact:true}).click();
+ assert.equal(await week.getByRole('button',{name:/Weekly piano/}).count(),0);
+ assert.equal(await week.locator('[data-date="2026-12-02"] .agenda-no-plans').innerText(),'No matching plans');
+ await filter.click();await page.getByRole('dialog',{name:'Filter calendar'}).getByRole('button',{name:'Everyone',exact:true}).click();
+ pass('7 Day includes quiet dates, opens the selected day and its events, adds on the tapped date, keeps the week in place, and pages recurring and filtered events correctly');
  for(const width of [320,390,768,1280]){
   await page.setViewportSize({width,height:844});
-  for(const mode of ['Agenda','3 Day','Month']){
+  for(const mode of viewNames){
    await view.getByRole('button',{name:mode,exact:true}).click();await page.evaluate(()=>document.fonts.ready);
    const actionMetrics=await page.getByRole('group',{name:'Calendar actions',exact:true}).getByRole('button').evaluateAll(es=>es.map(e=>({y:e.getBoundingClientRect().y,h:e.getBoundingClientRect().height})));assert.equal(actionMetrics.length,3);assert(actionMetrics.every(e=>Math.abs(e.y-actionMetrics[0].y)<1&&e.h>=44));
    const metrics=await view.getByRole('button').evaluateAll(es=>es.map(e=>({y:e.getBoundingClientRect().y,h:e.getBoundingClientRect().height})));
    assert(metrics.every(e=>Math.abs(e.y-metrics[0].y)<1&&e.h>=44));
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'No page overflow at '+width+' '+mode);
    assert.equal(await page.locator('.agenda-event').evaluateAll(es=>es.some(e=>e.scrollWidth>e.clientWidth+1)),false,'Long event text stays inside rows');
+   if(mode==='7 Day'&&(width===320||width===1280)){
+    const dayTops=await week.locator('.agenda-day').evaluateAll(rows=>rows.map(row=>Math.round(row.getBoundingClientRect().top)));
+    assert.equal(new Set(dayTops).size,width===320?7:1,'Week stacks on phones and aligns seven columns on desktop');
+   }
    if(width===390||width===1280)await page.screenshot({path:path.join(out,'calendar-'+mode.replace(' ','-')+'-'+width+'.png'),fullPage:true});
   }
- }pass('Agenda, 3 Day and Month fit 320/390/768/1280px; selector remains a single row with 44px targets');
+ }pass('All four views fit 320/390/768/1280px; selector remains a single row with 44px targets');
  await view.getByRole('button',{name:'3 Day',exact:true}).click();
  await page.getByRole('button',{name:'Filter',exact:true}).click();await page.getByRole('dialog',{name:'Filter calendar'}).getByRole('button',{name:'Riley Morgan',exact:true}).click();
  await page.getByRole('button',{name:/Riley football practice/}).waitFor();assert.equal(await page.getByRole('button',{name:/Weekly piano/}).count(),0);pass('Family filtering applies to three day events');
@@ -202,6 +235,9 @@ let server,browser,page,serve=true,writes=0,failWrites=false,failHolidaySave=fal
  assert.equal(await christmasEve.locator('.month-holiday').innerText(),'Christmas Eve');
  await page.locator('.month-grid').getByRole('button',{name:/Thursday, December 31,/}).click();await page.getByRole('button',{name:'Close day plans'}).click();
  await view.getByRole('button',{name:'3 Day',exact:true}).click();assert.deepEqual(await days.evaluateAll(es=>es.map(e=>e.dataset.date)),['2026-12-31','2027-01-01','2027-01-02']);pass('A selected month day anchors three day view across New Year');
+ await view.getByRole('button',{name:'7 Day',exact:true}).click();
+ assert.deepEqual(await weekDates(),sevenFrom('2026-12-31'));
+ assert.match(await week.locator('[data-date="2027-01-01"] .agenda-holiday').innerText(),/New Year/);
  await view.getByRole('button',{name:'Agenda',exact:true}).click();assert.match(await page.locator('.month-move h3').innerText(),/Dec 31, 2026.*Jan 6, 2027/);
  await page.getByRole('button',{name:'Next week',exact:true}).click();await page.getByRole('button',{name:'Add event',exact:true}).click();assert.equal(await page.getByLabel('Starts',{exact:true}).inputValue(),'2027-01-07');await page.getByRole('button',{name:'Close event editor'}).click();
  await page.getByRole('button',{name:'Previous week',exact:true}).click();assert.match(await page.locator('.month-move h3').innerText(),/Dec 31, 2026.*Jan 6, 2027/);pass('Agenda advances and returns by seven days across New Year');
@@ -209,7 +245,7 @@ let server,browser,page,serve=true,writes=0,failWrites=false,failHolidaySave=fal
  await page.getByRole('button',{name:'Today',exact:true}).click();
  assert.equal(await days.first().getAttribute('data-date'),agendaToday);pass('Today resets three day view to the current Eastern date');
  await page.setViewportSize({width:390,height:844});
- for(const chosen of ['Month','Agenda','3 Day']){
+ for(const chosen of viewNames){
   await view.getByRole('button',{name:chosen,exact:true}).click();
   await page.locator('.mobile-nav').getByRole('button',{name:'Home',exact:true}).click();
   await page.locator('.mobile-nav').getByRole('button',{name:'Calendar',exact:true}).click();
@@ -219,7 +255,7 @@ let server,browser,page,serve=true,writes=0,failWrites=false,failHolidaySave=fal
   await page.waitForLoadState('networkidle');await page.goto(url);await page.locator('.native-calendar').waitFor();
   assert.equal(await view.getByRole('button',{name:chosen,exact:true}).getAttribute('aria-pressed'),'true');
   await page.waitForLoadState('networkidle');await page.waitForFunction(()=>!document.querySelector('.native-calendar .spin')&&!document.querySelector('.native-calendar .error'));reloading=false;
- }pass('Month, Agenda and 3 Day each persist across navigation, refresh, notification entry and reopening the app');
+ }pass('Every calendar view persists across navigation, refresh, notification entry and reopening the app');
  await view.getByRole('button',{name:'Agenda',exact:true}).click();
  const agenda=page.getByLabel('Agenda calendar',{exact:true}),agendaRows=agenda.locator('.agenda-day');
  await agenda.getByRole('button',{name:/Upcoming agenda fixture/}).waitFor();
