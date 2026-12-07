@@ -2,7 +2,7 @@ import {safeStorage} from './loginStorage';
 
 export const householdTabs=['Home','Calendar','Groceries','Reminders','Week','Meals','Notes'] as const;
 export type HouseholdTab=typeof householdTabs[number];
-export const calendarViews=['Agenda','3 Day','Month'] as const;
+export const calendarViews=['Agenda','3 Day','7 Day','Month'] as const;
 export type CalendarView=typeof calendarViews[number];
 export const isCalendarView=(value:unknown):value is CalendarView=>calendarViews.some(view=>view===value);
 export type HouseholdNavigation={version:1;tab:HouseholdTab;calendarView:CalendarView;grocery:{search:string;store:string;scrollY:number}};

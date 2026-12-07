@@ -1,1 +1,1 @@
-Admin can nudge pending pilot invitations and see when each reminder was sent.
+Open Calendar and choose 7 Day to see the whole week, including days with no plans. Tap a date to see or add events, and use the arrows to browse a week at a time.
