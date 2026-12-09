@@ -1,6 +1,6 @@
 import {nativeInstant,localDate,occurrenceForDate,type NativeEvent} from './native.ts';
 import {validateRecurrence} from './recurrence.ts';
-import {encodePersonIds,decodePersonIds} from './tags.ts';
+import {encodePersonIds,decodePersonIds,googleAssignmentLabel,googleNameDirectory,googleTitleDecoration,originalGoogleTitle} from './tags.ts';
 import {readReminder} from './reminders.ts';
 import {calendarReminders,recipients} from '../event-reminders/logic.ts';
 import {googleAlertPatch} from './reminderCopy.ts';
@@ -18,13 +18,15 @@ export function googleCopy(e:NativeEvent){
   recurrence:e.recurrence||[],extendedProperties:{shared:{hummel_person:e.person,hummel_people:e.person_ids==null?'':encodePersonIds(e.person_ids),
    hummel_reminder:e.reminder_minutes==null?'':String(e.reminder_minutes),hummel_reminder_30:e.reminder_30_enabled===false?'off':'on',hh_source:'native',hh_event_id:e.series_id||e.id}}};
 }
-function copyPayload(event:NativeEvent,remote:any,copyAlerts?:boolean,occurrence=false){
+function copyPayload(event:NativeEvent,remote:any,copyAlerts?:boolean,occurrence=false,titleLabel?:string){
  const {recurrence,...base}=googleCopy(event);
  const {reminders,privateProperties}=copyAlerts===undefined?{}:googleAlertPatch(event,remote,copyAlerts);
- return {...base,...(occurrence?{}:{recurrence}),...(reminders?{reminders}:{}),
+ const title=titleLabel===undefined?undefined:googleTitleDecoration(event.title,titleLabel,remote);
+ const privatePatch={...privateProperties,...title?.privateProperties};
+ return {...base,...(title?{summary:title.summary}:{}),...(occurrence?{}:{recurrence}),...(reminders?{reminders}:{}),
   extendedProperties:{...remote?.extendedProperties,
    shared:{...remote?.extendedProperties?.shared,...base.extendedProperties.shared},
-   ...(privateProperties?{private:{...remote?.extendedProperties?.private,...privateProperties}}:{})}};
+   ...(Object.keys(privatePatch).length?{private:{...remote?.extendedProperties?.private,...privatePatch}}:{})}};
 }
 function date(value:unknown){
  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value)||new Date(value+'T12:00:00Z').toISOString().slice(0,10)!==value)throw new CopyError('needs_attention');
@@ -110,7 +112,7 @@ function canShareGoogleEntry(entry:any){
   !entry.attendees?.length&&!entry.attachments?.length&&!entry.conferenceData;
 }
 
-export function googleCalendarChanges(items:unknown,existingSource=false){
+export function googleCalendarChanges(items:unknown,existingSource=false,showFamilyNames=false){
  if(!Array.isArray(items)||items.length>100)throw new CopyError('retry');
  const changes=items.flatMap((entry:any)=>{
   if(!entry||typeof entry.id!=='string'||!entry.id||entry.id.length>1200||entry.eventType&&entry.eventType!=='default')return [];
@@ -123,21 +125,55 @@ export function googleCalendarChanges(items:unknown,existingSource=false){
    if(occurrence&&(typeof occurrence.googleId!=='string'||occurrence.googleId.length>1200))return [];
    if(entry.status==='cancelled')return [occurrence?{...occurrence,event:null}:{kind:'deleted',googleId}];
    if(existingSource&&!canShareGoogleEntry(entry))return [];
+   const original=originalGoogleTitle(entry);
+   const displayWork=showFamilyNames&&original===entry.summary?{refreshTitle:true}:{};
    const {title,description,location,starts_at,ends_at,all_day,start_date,end_date}=nativeFields({
-    summary:entry.summary,description:entry.description,location:entry.location,start:entry.start,end:entry.end
+    summary:original,description:entry.description,location:entry.location,start:entry.start,end:entry.end
    });
    const fields={title,description,location,starts_at,ends_at,all_day,start_date,end_date};
-   if(occurrence)return [{...occurrence,event:fields}];
+   if(occurrence)return [{...occurrence,...displayWork,event:fields}];
    if(entry.recurrence?.length&&!all_day&&!['America/Toronto','America/New_York','Canada/Eastern'].includes(entry.start?.timeZone))return [];
    const recurrence=importRule(entry.recurrence,start_date??localDate(starts_at),all_day);
    return [{
-    kind:'event',googleId,hhCopy:entry.extendedProperties?.shared?.hh_source==='native',
+    kind:'event',googleId,...displayWork,hhCopy:entry.extendedProperties?.shared?.hh_source==='native',
     event:fields,
     shape:{starts_at,ends_at,all_day,start_date,end_date,recurrence}
    }];
   }catch{return [];}
  });
  return changes.sort((a,b)=>Number(a.kind==='occurrence')-Number(b.kind==='occurrence'));
+}
+
+
+async function refreshGoogleTitle(job:any,base:string,request:RequestGoogle,existingSource:boolean,labelFor:(event:NativeEvent)=>string){
+ const master:NativeEvent=job.event;
+ let assignment=master,remote:any;
+ if(job.day){
+  const occurrence=occurrenceForDate(master,job.day);
+  const override=master.exceptions?.[job.day];
+  if(!occurrence||override===null)return;
+  assignment={...occurrence,...(override||{})};
+  const date=master.all_day?job.day:occurrence.starts_at;
+  const q=new URLSearchParams({originalStart:date,showDeleted:'true',maxResults:'250',timeZone:'America/Toronto'});
+  const result=await request(base+'/'+encodeURIComponent(job.googleId)+'/instances?'+q);
+  remote=result.items?.find((item:any)=>master.all_day?item.originalStartTime?.date===job.day:
+   Date.parse(item.originalStartTime?.dateTime)===Date.parse(date));
+ }else{
+  remote=await request(base+'/'+encodeURIComponent(job.googleId));
+ }
+ if(!remote||remote.status==='cancelled'||existingSource&&!canShareGoogleEntry(remote))return;
+ const original=originalGoogleTitle(remote);
+ if(typeof original!=='string'||!original)return;
+ const title=googleTitleDecoration(original,labelFor(assignment),remote);
+ if(title.summary===remote.summary&&Object.entries(title.privateProperties).every(([key,value])=>
+  (remote.extendedProperties?.private?.[key]??null)===value))return;
+ if(!remote.id||!remote.etag)throw new CopyError('retry');
+ // This job owns only the display title. Read the latest Google title, then guard
+ // the write with its etag so a concurrent rename or time change survives.
+ await request(base+'/'+encodeURIComponent(remote.id),'PATCH',{
+  summary:title.summary,extendedProperties:{...remote.extendedProperties,
+   private:{...remote.extendedProperties?.private,...title.privateProperties}}
+ },remote.etag);
 }
 
 export async function runCalendarCopy(admin:any,hid:string,config:{clientId:string;clientSecret:string},fetcher:typeof fetch=fetch,personalUserId?:string,testTwoWay=false){
@@ -163,17 +199,21 @@ export async function runCalendarCopy(admin:any,hid:string,config:{clientId:stri
    if(mode.error)throw new CopyError('retry');
    existingSource=mode.data?.existingSource===true;
   }
-  if(claim.nativeReady&&!claim.work.length&&!cursor)return {completed:0};
+  if(claim.nativeReady&&!claim.work.length&&!claim.titlePending&&!cursor)return {completed:0};
   const connection=personalUserId?await rpc('credentials'):
    (await admin.rpc('calendar_service',{action:'connection_get',payload:{householdId:hid}})).data;
   if(!connection?.refreshToken||!config.clientId||!config.clientSecret)throw new CopyError('reconnect');
   const reminderPreference=!existingSource&&personalUserId&&typeof connection.copyReminders==='boolean'
    ?connection.copyReminders:undefined;
-  const [members,people]=reminderPreference&&claim.work.length?await Promise.all([
+  const names=personalUserId&&typeof connection.showFamilyNames==='boolean'?connection.showFamilyNames:undefined;
+  const needPeople=reminderPreference&&claim.work.length || names&&(claim.work.length||claim.titlePending);
+  const [members,people]=needPeople?await Promise.all([
    admin.from('household_members').select('user_id,display_name').eq('household_id',hid),
    admin.from('household_people').select('id,display_name,linked_user_id').eq('household_id',hid),
   ]):[];
   if(members?.error||people?.error)throw new CopyError('retry');
+  const directory=googleNameDirectory(members?.data??[],people?.data??[]);
+  const titleLabel=(event:NativeEvent)=>names===undefined?undefined:names?googleAssignmentLabel(event,directory):'';
   const copyAlerts=(event:NativeEvent)=>reminderPreference===true
    ?recipients(event,members?.data??[],people?.data??[]).includes(personalUserId!)
    :reminderPreference;
@@ -224,7 +264,7 @@ export async function runCalendarCopy(admin:any,hid:string,config:{clientId:stri
    if(cursor.pageToken)q.set('pageToken',cursor.pageToken);
    try{
     const delta=await request(base+'?'+q);
-    await inbound('apply',{changes:googleCalendarChanges(delta.items??[],existingSource),nextPage:delta.nextPageToken??null,nextSync:delta.nextSyncToken??null});
+    await inbound('apply',{changes:googleCalendarChanges(delta.items??[],existingSource,names===true),nextPage:delta.nextPageToken??null,nextSync:delta.nextSyncToken??null});
     if(existingSource&&!cursor.syncToken&&delta.nextPageToken)return {completed:0};
    }catch(e){
     if(e instanceof CopyError&&e.code==='sync_expired'){
@@ -260,7 +300,7 @@ export async function runCalendarCopy(admin:any,hid:string,config:{clientId:stri
      catch(e){if(!(e instanceof CopyError)||e.code!=='missing')throw e;if(link.synced_version!=null)rotate=true}
      if(rotate){link=await rpc('prepare',{...args,shape:copyShape(event),dates,rotate:true});if(!link)continue;
       for(const gid of link.retired_ids||[]){await remove(gid);await rpc('retired_done',{...args,googleId:gid})}existing=null}
-     const body=copyPayload(event,existing,copyAlerts(event));
+     const body=copyPayload(event,existing,copyAlerts(event),false,titleLabel(event));
      if(existingSource&&existing&&(!canShareGoogleEntry(existing)||!existing.etag))throw new CopyError('needs_attention');
      try{
       if(existing)await request(base+'/'+encodeURIComponent(link.google_id),'PATCH',body,existingSource||body.reminders?existing.etag:undefined);
@@ -285,7 +325,7 @@ export async function runCalendarCopy(admin:any,hid:string,config:{clientId:stri
        const change=event.exceptions?.[day];
        if(change===null){if(instance.status!=='cancelled')await remove(instance.id)}
        else {const occurrence={...original,...(change||{}),recurrence:[]};
-        const body=copyPayload(occurrence,instance,copyAlerts(occurrence),true);
+        const body=copyPayload(occurrence,instance,copyAlerts(occurrence),true,titleLabel(occurrence));
         if(existingSource&&(!canShareGoogleEntry(instance)||!instance.etag))throw new CopyError('needs_attention');
         await request(base+'/'+encodeURIComponent(instance.id),'PATCH',body,existingSource||body.reminders?instance.etag:undefined)}
       }else if(event.exceptions?.[day]!==undefined)throw new CopyError('needs_attention');
@@ -299,6 +339,21 @@ export async function runCalendarCopy(admin:any,hid:string,config:{clientId:stri
     if(code==='reconnect')throw e;
     if(code==='missing')await rpc('prepare',{...args,shape:job.event?copyShape(job.event):null,dates:Object.keys(job.event?.exceptions||{}),rotate:true});
     await rpc('event_failed',{...args,error:code==='needs_attention'?'needs_attention':'retry'});
+   }
+  }
+  if(names!==undefined&&claim.titlePending){
+   const jobs=await rpc('title_work');
+   for(const job of jobs){
+    const proof={eventId:job.eventId,googleId:job.googleId,day:job.day,stamp:job.stamp};
+    try{
+     budget();
+     await refreshGoogleTitle(job,base,request,existingSource,event=>titleLabel(event)??'');
+     await rpc('title_done',proof);
+    }catch(error){
+     if(error instanceof CopyError&&error.code==='budget')break;
+     if(error instanceof CopyError&&error.code==='reconnect')throw error;
+     await rpc(error instanceof CopyError&&error.code==='missing'?'title_done':'title_retry',proof);
+    }
    }
   }
   return {completed};

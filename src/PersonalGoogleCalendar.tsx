@@ -1,5 +1,5 @@
 import {useEffect,useId,useState} from 'react';
-import {Bell,Plus,RefreshCw} from 'lucide-react';
+import {Bell,Plus,RefreshCw,Users} from 'lucide-react';
 import {googleRequest} from './calendarData';
 import {completePersonalCalendarReturn} from './personalCalendarReturn';
 import {CalendarConnectionOptions,CalendarProviderHeading,CalendarSyncSummary} from './CalendarConnectionCard';
@@ -9,7 +9,7 @@ type Connection={
  configured:boolean;available:boolean;twoWayAvailable?:boolean;usesExistingCopy:boolean;connected:boolean;
  status:'off'|'pending'|'up_to_date'|'reconnect'|'needs_attention'|'retry';
  twoWay?:{enabled:boolean;ready:boolean};
- existingSource?:boolean;calendarName?:string;choices?:{id:string;name:string}[];copyReminders?:boolean|null;
+ existingSource?:boolean;calendarName?:string;choices?:{id:string;name:string}[];copyReminders?:boolean|null;showFamilyNames?:boolean|null;
 };
 const labels={
  off:'Google Calendar is off',pending:'Updating your Google copy',up_to_date:'Google copy is up to date',
@@ -24,6 +24,7 @@ export default function PersonalGoogleCalendar({householdId,userId,returnResult,
  const [selected,setSelected]=useState(''),[share,setShare]=useState(false);
  const pickerId=useId();
  const reminderHelpId=useId();
+ const namesHelpId=useId();
  const request=(action:string,payload:Record<string,unknown>={})=>googleRequest('personal_'+action,{householdId,...payload});
  const [retry,setRetry]=useState(0);
  useEffect(()=>{
@@ -84,6 +85,15 @@ export default function PersonalGoogleCalendar({householdId,userId,returnResult,
   try{
    const twoWay=await (enable?request('two_way_set',{enabled:true}):request('two_way_sync'));
    setConnection(current=>current?{...current,twoWay}:null);
+  }catch(e){setError((e as Error).message)}finally{setBusy(false)}
+ }
+ async function changeTitlePreference(enabled:boolean){
+  setBusy(true);setError('');setNotice('');
+  try{
+   const result=await request('title_preference_set',{enabled});
+   if(result.showFamilyNames!==enabled)throw Error('HH could not save your event title setting. Try again.');
+   setConnection(current=>current?{...current,showFamilyNames:enabled,status:result.status}:null);
+   setNotice('Your Google event titles will update as they sync.');
   }catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
  async function changeReminderPreference(enabled:boolean){
@@ -157,6 +167,14 @@ export default function PersonalGoogleCalendar({householdId,userId,returnResult,
    {connection.twoWay&&!connection.twoWay.enabled&&<div className="calendar-enable-sync">
     <p>Eligible changes from Google can update shared HH events and appear on connected Outlook calendars.</p>
     <button type="button" className="button soft" disabled={busy} onClick={()=>void updateTwoWay(true)}>Enable two-way sync</button>
+   </div>}
+   {connection.twoWay?.enabled&&typeof connection.showFamilyNames==='boolean'&&<div className="calendar-enable-sync">
+    <label className="calendar-reminder-option">
+     {map&&<Users size={16} aria-hidden="true"/>}
+     <input type="checkbox" checked={connection.showFamilyNames} disabled={busy} aria-describedby={namesHelpId}
+      aria-label="Show family names in event titles" onChange={event=>void changeTitlePreference(event.target.checked)}/>
+     <span><strong>Show family names in event titles</strong><small id={namesHelpId}>On your Google calendar, “Hockey” can appear as “Hockey – Holt”. Anyone who can see the title can see the name.</small></span>
+    </label>
    </div>}
    {connection.twoWay?.enabled&&typeof connection.copyReminders==='boolean'&&<div className="calendar-enable-sync">
     <label className="calendar-reminder-option">

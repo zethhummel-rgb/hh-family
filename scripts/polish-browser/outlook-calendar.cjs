@@ -97,7 +97,7 @@ const backend=liveBuild?'https://njpdqiwrwgoothkstoql.supabase.co':'https://ybiz
     if(payload?.action==='personal_complete'){
      googleCalls.push(payload.action);
      googleStatus=googleExisting?{...googleStatus,choices:[googleChoice]}:
-      {...googleStatus,connected:true,status:'up_to_date',twoWay:{enabled:true,ready:true},copyReminders:false};
+      {...googleStatus,connected:true,status:'up_to_date',twoWay:{enabled:true,ready:true},copyReminders:false,showFamilyNames:false};
     }
     if(payload?.action==='personal_existing_connect'){
      assert.equal(payload.calendarId,googleChoice.id);
@@ -113,6 +113,11 @@ const backend=liveBuild?'https://njpdqiwrwgoothkstoql.supabase.co':'https://ybiz
     if(payload?.action==='legacy_disconnect'){
      assert.equal(payload.householdId,householdId);
      oldGoogleCopy=false;legacyDisconnects++;
+    }
+    if(payload?.action==='personal_title_preference_set'){
+     assert.equal(typeof payload.enabled,'boolean');
+     googleStatus={...googleStatus,showFamilyNames:payload.enabled};
+     return route.fulfill({status:200,json:{showFamilyNames:payload.enabled,status:googleStatus.status}});
     }
     if(payload?.action==='personal_reminder_preference_set'){
      googleStatus={...googleStatus,copyReminders:payload.enabled};
@@ -253,6 +258,18 @@ const backend=liveBuild?'https://njpdqiwrwgoothkstoql.supabase.co':'https://ybiz
   await connected.getByRole('button',{name:'Close',exact:true}).click();
   await openCalendar();
   await googleBranch.getByText('Two-way sync',{exact:true}).waitFor();
+  const nameOption=googleCard.getByRole('checkbox',{name:'Show family names in event titles'});
+  await nameOption.waitFor();
+  assert.equal(await nameOption.isChecked(),false);
+  await nameOption.click();
+  await googleCard.getByText('Your Google event titles will update as they sync.').waitFor();
+  await page.reload();
+  await openCalendar();
+  await nameOption.waitFor();
+  assert.equal(await nameOption.isChecked(),true);
+  await nameOption.click();
+  await googleCard.getByText('Your Google event titles will update as they sync.').waitFor();
+  assert.equal(await nameOption.isChecked(),false);
   const reminderOption=googleCard.getByRole('checkbox',{name:'Also remind me in Google Calendar'});
   await reminderOption.waitFor();
   if(process.env.HH_SYNC_MAP_SCREENSHOT)await page.screenshot({path:process.env.HH_SYNC_MAP_SCREENSHOT});

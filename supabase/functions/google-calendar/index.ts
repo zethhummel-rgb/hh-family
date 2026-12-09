@@ -135,7 +135,7 @@ Deno.serve(async(req:Request)=>{
    return json({error:'The Google reminder option is waiting for the HH update.'},409);
   }
   if(['personal_status','personal_start','personal_complete','personal_disconnect'].includes(b.action)||
-    (twoWayEnabled&&['personal_existing_start','personal_existing_connect','personal_existing_cancel','personal_two_way_copy_start','personal_reminder_preference_set'].includes(b.action))){
+    (twoWayEnabled&&['personal_existing_start','personal_existing_connect','personal_existing_cancel','personal_two_way_copy_start','personal_reminder_preference_set','personal_title_preference_set'].includes(b.action))){
    const result=await handlePersonalCalendar(admin,b,auth.data.user.id,{...personalConfig,twoWayEnabled,customAppOrigin:fromAppAddress});
    if(twoWayEnabled&&b.action==='personal_status'&&result.connected){
     const {copyReminders,...status}=result;
