@@ -15,7 +15,8 @@ async function service(admin:any,action:string,payload:Record<string,unknown>,na
    'Reconnect your existing Google calendar','A Google connection is already being set up','Google connection expired',
    'Disconnect your current Google copy before linking a different calendar.','Reconnect the existing Google calendar.',
    'Choose a writable Google calendar from the list.','Confirm sharing this Google calendar with your household.',
-   'Connect a new HH calendar in Google first.','Google Calendar is syncing. Try again in a moment.'];
+   'Connect a new HH calendar in Google first.','Google Calendar is syncing. Try again in a moment.',
+   'Connect Google Calendar first.','Family names are waiting for the HH update.'];
   throw Error(safe.includes(error.message)?error.message:'Could not update your Google connection. Please try again.');
  }
  return data;
@@ -42,6 +43,11 @@ export async function handlePersonalCalendar(admin:any,body:any,userId:string,co
  }
  if(body.action==='personal_disconnect')return service(admin,'disconnect',actor);
  if(!configured)throw Error('Personal Google Calendar connections are being prepared.');
+ if(config.twoWayEnabled&&body.action==='personal_title_preference_set'){
+  if(typeof body.enabled!=='boolean')throw Error('Choose whether to show family names in Google.');
+  const result=await service(admin,'title_preference_set',{...actor,enabled:body.enabled});
+  return {showFamilyNames:result.showFamilyNames,status:result.status};
+ }
  if(config.twoWayEnabled&&body.action==='personal_reminder_preference_set'){
   if(typeof body.enabled!=='boolean')throw Error('Choose whether to copy HH reminders to Google.');
   const result=await service(admin,'reminder_preference_set',{...actor,enabled:body.enabled});

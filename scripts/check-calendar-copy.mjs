@@ -41,7 +41,7 @@ await assert.rejects(prepareGoogleTransfer(hid,[{...oldGoogle,start:{dateTime:ma
 const expanded={...oldGoogle,id:'google-original-instance',recurringEventId:oldGoogle.id,start:{dateTime:'2026-11-01T10:00:00-05:00'},end:{dateTime:'2026-11-01T11:00:00-05:00'},originalStartTime:{dateTime:'2026-11-01T10:00:00-05:00'}};
 const aliases=transferReminderAliases(transfer.events,[expanded]);assert.equal(aliases.length,1);assert.equal(aliases[0].minutes,1020);assert.match(aliases[0].googleKey,/:2026-11-01T10:00:00-05:00:1020$/);assert.equal(aliases[0].nativeStart,'2026-11-01T15:00:00.000Z');
 
-function fixture({legacy=false,items=original,event=master,googleFailure=false,unsupported=false,changing=false,failAfterInsert=false,ackFailure=false,conflict=false,personalUserId,copyReminders}={}){
+function fixture({legacy=false,items=original,event=master,googleFailure=false,unsupported=false,changing=false,failAfterInsert=false,ackFailure=false,conflict=false,personalUserId,copyReminders,showFamilyNames,titleJob}={}){
  const calls=[],provider=[],records=new Map(),queue=event?[{eventId:id,revision:1,event:structuredClone(event)}]:[],links=new Map();
  const calendarId=personalUserId?'personal-'+personalUserId:'server-selected-family';
  let ready=!legacy,archived=null,imported=null,lease=null,finished=null,rotations=0,failedAfterInsert=false,failAck=ackFailure,reads=0,posts=0,phaseFailure=false;
@@ -53,12 +53,14 @@ function fixture({legacy=false,items=original,event=master,googleFailure=false,u
    assert.equal(payload.userId,personalUserId);
    if(action==='credentials'||action==='check_lease'){
     assert.equal(payload.lease,lease);
-    return {data:action==='credentials'?{calendarId,refreshToken:'server-only-credential',copyReminders}:{}};
+    return {data:action==='credentials'?{calendarId,refreshToken:'server-only-credential',copyReminders,showFamilyNames}:{}};
    }
   }
+  if(action==='title_work')return {data:titleJob?[titleJob]:[]};
+  if(action==='title_done'||action==='title_retry')return {data:{}};
   if(name==='calendar_service')return {data:{calendarId,refreshToken:'server-only-credential'},error:null};
   const job=queue.find(q=>q.eventId===payload.eventId),link=links.get(payload.eventId);
-  if(action==='claim'){if(lease)return {data:null};lease='synthetic-lease';return {data:{lease,nativeReady:ready,baseline:{[id]:1},work:structuredClone(queue)}}}
+  if(action==='claim'){if(lease)return {data:null};lease='synthetic-lease';return {data:{lease,nativeReady:ready,titlePending:Boolean(titleJob),baseline:{[id]:1},work:structuredClone(queue)}}}
   if(action==='archive'){archived=structuredClone(payload.events);return {data:{snapshotHash:'synthetic-hash'}}}
   if(action==='import'){assert.deepEqual(archived,items);assert.equal(payload.snapshotHash,'synthetic-hash');imported=payload;ready=true;return {data:{imported:payload.events.length}}}
   if(action==='finish'){finished=payload;lease=null;return {data:{}}}
@@ -89,7 +91,7 @@ function fixture({legacy=false,items=original,event=master,googleFailure=false,u
    return googleFailure?Response.json({error:'invalid_grant'},{status:400}):Response.json({access_token:'google-access'});
   }
   assert.ok(url.startsWith('https://www.googleapis.com/calendar/v3/calendars/'+calendarId+'/events'));assert.equal(init.headers.Authorization,'Bearer google-access');
-  const u=new URL(url),method=init.method||'GET',body=init.body?JSON.parse(init.body):null;provider.push({url,method,body});
+  const u=new URL(url),method=init.method||'GET',body=init.body?JSON.parse(init.body):null;provider.push({url,method,body,headers:init.headers});
   if(method!=='GET')assert.equal(u.searchParams.get('sendUpdates'),'none','Calendar copying must not email guests');
   const gid=decodeURIComponent(u.pathname.split('/').at(-1));
   if(legacy){
@@ -117,6 +119,46 @@ function fixture({legacy=false,items=original,event=master,googleFailure=false,u
  const from=table=>({select:()=>({eq:async()=>({data:table==='household_members'?
   [{user_id:personalUserId,display_name:'Calendar owner'},{user_id:person,display_name:'Family member'}]:[]})})});
  return {calls,provider,records,queue,links,run:()=>runCalendarCopy({rpc:api,from},hid,{clientId:'synthetic-client',clientSecret:'synthetic-secret'},fetcher,personalUserId),get ready(){return ready},get archived(){return archived},get imported(){return imported},get finished(){return finished},get posts(){return posts}};
+}
+const {googleTitleDecoration,originalGoogleTitle,googleAssignmentLabel,googleNameDirectory}=await import(uri(read(base+'tags.ts')));
+const family=googleNameDirectory([{user_id:'z',display_name:'Zeth'},{user_id:'c',display_name:'Chelsea'}],[
+ {id:'h',display_name:'Holt',linked_user_id:null},{id:'linked',display_name:'Zeth',linked_user_id:'z'}]);
+assert.equal(googleAssignmentLabel({person:'Everyone',person_ids:[]},family),'Everyone');
+assert.equal(googleAssignmentLabel({person:'Unassigned',person_ids:[]},family),'');
+assert.equal(googleAssignmentLabel({person:'Zeth',person_ids:null},family),'Zeth');
+assert.equal(googleAssignmentLabel({person:'People',person_ids:['z','linked','h']},family),'Zeth & Holt');
+assert.equal(googleAssignmentLabel({person:'People',person_ids:['z','c','h']},family),'Zeth, Chelsea & Holt');
+const named=fixture({personalUserId:person,showFamilyNames:true});
+await named.run();
+const namedMaster=named.records.get(oldGoogle.id);
+assert.equal(namedMaster.summary,'Family plan – Family member');
+assert.equal(namedMaster.extendedProperties.private.hh_family_title_suffix,' – Family member');
+assert.equal(originalGoogleTitle(namedMaster),'Family plan');
+assert.equal(googleCalendarChanges([{...namedMaster,summary:'Pick up Holt – after school – Family member'}],false,true)[0].event.title,'Pick up Holt – after school');
+assert.equal(googleCalendarChanges([{...namedMaster,summary:'A different plan'}],false,true)[0].refreshTitle,true);
+assert.ok([...named.records.values()].some(e=>e.summary==='Moved plan – Everyone'));
+assert.deepEqual(googleTitleDecoration('BBQ – Chelsea','Chelsea'),{summary:'BBQ – Chelsea',privateProperties:{}});
+assert.equal(originalGoogleTitle({summary:'Meeting – Chelsea'}),'Meeting – Chelsea');
+const namedOccurrence={...changed,summary:'Makeup game – Holt',extendedProperties:{private:{hh_family_title_suffix:' – Holt'}}};
+assert.equal(googleCalendarChanges([namedOccurrence],false,true)[0].event.title,'Makeup game');
+assert.equal(googleCalendarChanges([{...namedMaster,visibility:'private'}],true,true).length,0);
+const longBase='a'.repeat(160);
+assert.equal(googleCalendarChanges([{...namedMaster,summary:longBase+' – Family member'}],false,true)[0].event.title,longBase);
+const hidden=fixture({personalUserId:person,showFamilyNames:false});
+await hidden.run();assert.equal(hidden.records.get(oldGoogle.id).summary,master.title);
+const job={eventId:id,googleId:oldGoogle.id,day:'',stamp:'stamp',event:master};
+for(const enable of [true,false]){
+ const refresh=fixture({personalUserId:person,showFamilyNames:enable,titleJob:job,event:null});
+ const before={...namedMaster,summary:enable?'Renamed in Google':'Renamed in Google – Family member',etag:'latest',
+  extendedProperties:{shared:{other_app:'kept'},private:{other_setting:'yes',...(enable?{}:{hh_family_title_suffix:' – Family member'})}}};
+ refresh.records.set(job.googleId,before);
+ await refresh.run();
+ const write=refresh.provider.find(p=>p.method==='PATCH');
+ assert.ok(write);assert.deepEqual(Object.keys(write.body).sort(),['extendedProperties','summary']);
+ assert.equal(write.headers['If-Match'],'latest');assert.equal(write.body.extendedProperties.private.other_setting,'yes');
+ assert.equal(write.body.summary,enable?'Renamed in Google – Family member':'Renamed in Google');
+ assert.equal(write.body.extendedProperties.shared.other_app,'kept');
+ assert.ok(refresh.calls.some(c=>c.action==='title_done'&&c.payload.stamp==='stamp'));
 }
 let remindersFixture=fixture({personalUserId:'calendar-owner',copyReminders:true});
 await remindersFixture.run();

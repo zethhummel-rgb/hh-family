@@ -1,1 +1,1 @@
-Open Calendar and choose 7 Day to see the whole week, including days with no plans. Tap a date to see or add events, and use the arrows to browse a week at a time.
+Open Calendar settings and turn on “Show family names in event titles” to see who each plan is for in your Google calendar. Your household’s titles in HH stay the same.
