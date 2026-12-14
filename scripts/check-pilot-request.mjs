@@ -52,13 +52,24 @@ try{
   method,headers:{Origin:origin},...(method==='POST'?{body:typeof payload==='string'?payload:JSON.stringify(payload)}:{}),
  }));
  assert.equal((await request(answers,'https://wrong.invalid')).status,403);
+ const homepage='https://hhfamily.ca';
+ for(const site of [homepage,'https://app.hhfamily.ca']){
+  const check=await request(answers,site,'OPTIONS');
+  assert.equal(check.status,204);
+  assert.equal(check.headers.get('access-control-allow-origin'),site);
+ }
+ for(const site of ['http://hhfamily.ca','https://hhfamily.ca.example.invalid','https://test.hhfamily.ca']){
+  const check=await request(answers,site,'OPTIONS');
+  assert.equal(check.status,403);
+  assert.equal(check.headers.has('access-control-allow-origin'),false);
+ }
  assert.equal((await request(answers,undefined,'OPTIONS')).status,204);
  assert.deepEqual(await (await request(answers,undefined,'GET')).json(),{configured:true,preview:false});
  for(const invalid of [{...answers,email:'bad'},{...answers,interest:'constructor'},{...answers,source:''},{...answers,website:'spam'},'x'.repeat(8193)]){
   assert.equal((await request(invalid)).status,400);
  }
  assert.equal(sent.length,0);
- const response=await request({...answers,to:'arbitrary@example.invalid'});
+ const response=await request({...answers,to:'arbitrary@example.invalid'},homepage);
  assert.equal(response.status,200);
  assert.equal((await response.json()).sent,true);
  assert.deepEqual({...claims[0].answers},{name:answers.name,email:'alex@example.invalid',heardFrom:answers.source,pilotInterest:'yes',message:answers.message});
@@ -94,6 +105,8 @@ try{
   return previewResult;
  });
  const testOrigin='https://test.hhfamily.ca';
+ assert.equal((await request(answers,homepage,'OPTIONS',previewHandler)).status,403);
+ assert.equal((await request(answers,homepage,'POST',previewHandler)).status,403);
  assert.deepEqual(await (await request(answers,testOrigin,'GET',previewHandler)).json(),{configured:false,preview:true});
  assert.equal((await request({...answers,website:'spam'},testOrigin,'POST',previewHandler)).status,400);
  assert.equal(previewClaims.length,0);

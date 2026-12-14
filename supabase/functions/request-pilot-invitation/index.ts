@@ -42,7 +42,8 @@ async function digest(value:string){
 Deno.serve(async(request:Request)=>{
  const requestOrigin=request.headers.get('origin');
  const fromAppAddress=Boolean(appAddress&&requestOrigin===appAddress);
- const allowed=requestOrigin===origin||fromAppAddress;
+ const fromHomepage=appAddress==='https://app.hhfamily.ca'&&requestOrigin==='https://hhfamily.ca';
+ const allowed=requestOrigin===origin||fromAppAddress||fromHomepage;
  const cors={...(allowed&&requestOrigin?{'Access-Control-Allow-Origin':requestOrigin}:{}),'Access-Control-Allow-Headers':'content-type','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Vary':'Origin','Cache-Control':'no-store'};
  const json=(body:unknown,status=200)=>Response.json(body,{status,headers:cors});
  if(!allowed)return json({error:'Invalid request origin.'},403);
