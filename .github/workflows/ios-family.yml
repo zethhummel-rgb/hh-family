@@ -13,7 +13,7 @@ jobs:
   verify:
     if: github.repository == 'zethhummel-rgb/hh-family' && github.ref == 'refs/heads/ios/family-internal'
     runs-on: macos-26-intel
-    timeout-minutes: 30
+    timeout-minutes: 42
     strategy:
       fail-fast: false
       matrix:
@@ -51,15 +51,15 @@ jobs:
             -archivePath "$PWD/DerivedData/HHFamily.xcarchive" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO archive
           bash check-device.sh
-      - name: Compile and boot an iPhone simulator
+      - name: Compile the simulator app
         if: matrix.target == 'simulator'
         working-directory: mobile/ios
-        timeout-minutes: 12
+        timeout-minutes: 20
         run: bash simulator.sh build
-      - name: Check the unmodified sign-in screen
+      - name: Boot the simulator and check the unmodified sign-in screen
         if: matrix.target == 'simulator'
         working-directory: mobile/ios
-        timeout-minutes: 5
+        timeout-minutes: 9
         run: bash simulator.sh launch
       - name: Verify app and web sync using fictional records on the runner
         if: matrix.target == 'simulator'

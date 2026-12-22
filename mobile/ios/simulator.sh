@@ -19,12 +19,13 @@ if [[ "$1" == build ]]; then
   console.log(phone.udid);
   ')
   echo "HH_SIMULATOR_ID=$device" >> "$GITHUB_ENV"
-  # Start the cold simulator while Xcode builds. There is no need to block the compiler on SpringBoard.
-  xcrun simctl boot "$device"
+  # Xcode and a cold simulator compete for memory on the hosted Intel runner.
+  # Finish compiling first and give the device its own startup budget.
   echo "Building for $(uname -m)"
-  xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+  xcodebuild -quiet -project ios/App/App.xcodeproj -scheme App -configuration Debug \
     -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-    -derivedDataPath "$PWD/DerivedData" CODE_SIGNING_ALLOWED=NO ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES build
+    -derivedDataPath "$PWD/DerivedData" CODE_SIGNING_ALLOWED=NO ARCHS="$(uname -m)" \
+    COMPILER_INDEX_STORE_ENABLE=NO ONLY_ACTIVE_ARCH=YES build
   xcrun swiftc verify-screen.swift -o DerivedData/verify-screen
   exit 0
 fi
@@ -43,6 +44,7 @@ if [[ "$1" == groceries ]]; then
 fi
 
 test "$1" = launch
+xcrun simctl boot "$device"
 xcrun simctl bootstatus "$device"
 xcrun simctl install "$device" "$app"
 xcrun simctl launch "$device" ca.hhfamily.app
