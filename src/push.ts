@@ -1,6 +1,7 @@
 import {supabase} from './supabase';
-export const pushSupported=()=>typeof window!=='undefined'&&window.isSecureContext&&'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
-export const installedApp=()=>typeof window!=='undefined'&&(window.matchMedia('(display-mode: standalone)').matches||!!(navigator as Navigator&{standalone?:boolean}).standalone);
+import {bundledIOS} from './appAddress';
+export const pushSupported=()=>!bundledIOS&&typeof window!=='undefined'&&window.isSecureContext&&'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+export const installedApp=()=>bundledIOS||(typeof window!=='undefined'&&(window.matchMedia('(display-mode: standalone)').matches||!!(navigator as Navigator&{standalone?:boolean}).standalone));
 export const needsHomeScreen=()=>(/iPad|iPhone|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)&&!installedApp();
 export async function pushRequest(action:string,householdId:string,payload:Record<string,unknown>={},expectedUserId?:string){
  const initial=await supabase.auth.getSession();if(!initial.data.session)throw Error('Sign in again to manage reminders.');

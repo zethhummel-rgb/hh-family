@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {Bell,BellOff,Check} from 'lucide-react';
+import {bundledIOS} from './appAddress';
 import {enableDevicePush,needsHomeScreen,preparePush,pushRequest,pushSupported} from './push';
 export default function NotificationSettings({householdId,userId,setup=false,onEnabling,onEnabledChange}:{householdId:string;userId:string;setup?:boolean;onEnabling?:(busy:boolean)=>void;onEnabledChange?:(enabled:boolean)=>void}){
  const [registration,setRegistration]=useState<ServiceWorkerRegistration|null>(null),[publicKey,setPublicKey]=useState(''),[enabled,setEnabled]=useState(false),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
@@ -11,6 +12,7 @@ export default function NotificationSettings({householdId,userId,setup=false,onE
   (async()=>{try{const r=await preparePush(),s=await r.pushManager.getSubscription(),status=await pushRequest('status',householdId,{endpoint:s?.endpoint||''});if(active){setRegistration(r);setPublicKey(status.publicKey||'');const isEnabled=!!status.enabled&&Notification.permission==='granted';setEnabled(isEnabled);onEnabledChange?.(isEnabled)}}catch(e){if(active)setError(e instanceof Error?e.message:'Could not load notifications.')}finally{if(active)setLoading(false)}})();
   return()=>{active=false};
  },[householdId,userId,supported,homeScreen,onEnabledChange]);
+ if(bundledIOS)return <section className="notification-settings"><h3>Reminders on iPhone</h3><p>Keep the HH web app on your Home Screen for alerts. This iPhone preview shares your reminders but can’t send push notifications yet.</p></section>;
  async function enable(){
   if(!registration||!publicKey||enabling.current)return;
   enabling.current=true;setBusy(true);onEnabling?.(true);setError('');setNotice('');

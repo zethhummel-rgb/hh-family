@@ -1,0 +1,22 @@
+{
+  "name": "hh-family-ios",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "web": "node build-web.mjs",
+    "prepare:ios": "node build-web.mjs && cap add ios && node configure-ios.mjs",
+    "sync": "node build-web.mjs && cap sync ios && node configure-ios.mjs",
+    "test": "node --test smoke.test.mjs"
+  },
+  "dependencies": {
+    "@capacitor/core": "9.2.0",
+    "@capacitor/ios": "9.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.2.0",
+    "playwright": "1.62.1"
+  }
+}

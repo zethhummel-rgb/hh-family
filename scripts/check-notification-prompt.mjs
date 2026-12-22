@@ -25,7 +25,10 @@ assert.equal(policy.notificationPromptHandled('blocked-user','home',blocked),tru
 
 // The actual push helper must start browser subscription before its first await.
 const order=[],media={matches:false};let ios=false;
-const push=load(read('src/push.ts'),{window:{isSecureContext:true,matchMedia:()=>media,PushManager:function(){},Notification:{}},navigator:{get standalone(){return ios},serviceWorker:{}},atob:value=>Buffer.from(value,'base64').toString('binary')},{'./supabase':{supabase:{auth:{async getSession(){order.push('session');return {data:{session:{user:{id:'user-a'},access_token:'test-token'}}}}},functions:{async invoke(name,options){order.push('request');assert.equal(name,'event-reminders');assert.equal(options.body.householdId,'home-a');assert.equal(options.body.action,'subscribe');return {data:{enabled:true}}}}}}});
+const push=load(read('src/push.ts'),{window:{isSecureContext:true,matchMedia:()=>media,PushManager:function(){},Notification:{}},navigator:{get standalone(){return ios},serviceWorker:{}},atob:value=>Buffer.from(value,'base64').toString('binary')},{'./appAddress':load(read('src/appAddress.ts')),'./supabase':{supabase:{auth:{async getSession(){order.push('session');return {data:{session:{user:{id:'user-a'},access_token:'test-token'}}}}},functions:{async invoke(name,options){order.push('request');assert.equal(name,'event-reminders');assert.equal(options.body.householdId,'home-a');assert.equal(options.body.action,'subscribe');return {data:{enabled:true}}}}}}});
+const native=load(read('src/push.ts'),{},{'./appAddress':load(read('src/appAddress.ts'),{__HH_BUNDLED_IOS__:true}),'./supabase':{}});
+assert.equal(native.installedApp(),true);
+assert.equal(native.pushSupported(),false);
 assert.equal(push.installedApp(),false);media.matches=true;assert.equal(push.installedApp(),true);media.matches=false;ios=true;assert.equal(push.installedApp(),true);
 const enabling=push.enableDevicePush({pushManager:{subscribe(options){order.push('subscribe');assert.equal(options.userVisibleOnly,true);return Promise.resolve({toJSON:()=>({endpoint:'synthetic'})})}}},'AQID','home-a','user-a');
 assert.deepEqual(order,['subscribe']);await enabling;assert.deepEqual(order,['subscribe','session','request']);

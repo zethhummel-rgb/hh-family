@@ -21,6 +21,7 @@ import ChoiceDialog from './ChoiceDialog';
 import {googleRequest} from './calendarData';
 import OutlookCalendar from './OutlookCalendar';
 import CalendarSyncMap from './CalendarSyncMap';
+import {bundledIOS} from './appAddress';
 import {familyProfiles} from './people';
 import Feedback from './Feedback';
 import {MemberNoticeHistory} from './MemberContent';
@@ -142,7 +143,14 @@ function SettingsDialogBody(props:Props){
    {page==='updates'&&<MemberNoticeHistory key={userId} userId={userId}/>}
    {screen('notifications',<div className="settings-detail-card"><NotificationSettings householdId={householdId} userId={userId}/></div>)}
    {screen('household',<><div className="settings-page-intro"><House size={25}/><p>{owner?'Manage your home and the people who share it.':'The people sharing your home. Your household owner manages invitations and profiles.'}</p></div><div className="settings-detail-card"><FamilySettings householdName={householdName} people={people} onHouseholdSaved={onHouseholdSaved} owner={owner} members={members} householdId={householdId}/></div>{owner&&<DeletionSettings owner email={email} householdId={householdId} householdName={householdName} protectedAccount={host} onBusy={busy=>{leavingRef.current=busy;setLeaving(busy)}}/>}</>)}
-   {screen('calendar',useSyncMap?<>
+   {screen('calendar',bundledIOS?<>
+    <div className="settings-detail-card">
+     <h3>Family calendar</h3>
+     <p>Use your shared calendar here. Manage Google Calendar and Outlook connections in HH on the web under Settings → Calendar.</p>
+     <a className="button soft" href="https://app.hhfamily.ca/" target="_blank" rel="noopener noreferrer">Open HH on the web</a>
+    </div>
+    <div className="settings-group-rows"><Row icon={<CalendarDays size={18}/>} title="Open family calendar" onClick={onOpenCalendar}/></div>
+   </>:useSyncMap?<>
     <CalendarSyncMap key={householdId+':'+userId}>
      <PersonalGoogleCalendar householdId={householdId} userId={userId} returnResult={personalCalendarReturn}/>
      <OutlookCalendar householdId={householdId} userId={userId} returned={outlookCalendarReturn}/>

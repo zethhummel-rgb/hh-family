@@ -144,7 +144,10 @@ export function forgetShopping() {
   notify();
 }
 let prepared:Promise<void> | undefined;
+declare const __HH_BUNDLED_IOS__: boolean;
 export function prepareShoppingShell() {
+  // Only the packaged iOS app already has an offline shell. Keep the account storage and lock checks.
+  if (typeof __HH_BUNDLED_IOS__ !== 'undefined' && __HH_BUNDLED_IOS__ && navigator.locks) return Promise.resolve();
   if (!navigator.locks || !('serviceWorker' in navigator)) return Promise.reject(Error('Offline shopping is unavailable in this browser.'));
   const base = new URL('.',location.href);
   if (!prepared) prepared = (async () => {

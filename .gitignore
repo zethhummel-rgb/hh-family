@@ -5,3 +5,14 @@ dist/
 supabase/.temp/
 
 .qa/
+
+# Personal signing material and archives are never source code.
+*.p8
+*.p12
+*.pfx
+*.cer
+*.mobileprovision
+*.certSigningRequest
+*.xcarchive/
+*.ipa
+*.keychain-db

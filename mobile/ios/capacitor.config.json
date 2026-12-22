@@ -1,0 +1,8 @@
+{
+  "appId": "ca.hhfamily.app",
+  "appName": "HH Family",
+  "webDir": "www",
+  "server": { "iosScheme": "hhfamily" },
+  "ios": { "contentInset": "never" },
+  "loggingBehavior": "none"
+}

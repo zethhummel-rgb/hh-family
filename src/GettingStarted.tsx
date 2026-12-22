@@ -2,6 +2,7 @@ import {useEffect,useId,useRef,useState} from 'react';
 import {Bell,CalendarPlus,Check,ChevronDown,ChevronRight,Smartphone,X} from 'lucide-react';
 import {gettingStartedProgress,saveGettingStarted} from './gettingStarted';
 import {installedApp,needsHomeScreen,preparePush,pushRequest,pushSupported} from './push';
+import {bundledIOS} from './appAddress';
 import './getting-started.css';
 
 export default function GettingStarted({userId,householdId,active,hasEvent,notificationRevision,expandedByDefault=false,onAddEvent,onInstall,onNotifications}:{
@@ -31,7 +32,7 @@ export default function GettingStarted({userId,householdId,active,hasEvent,notif
   refresh();media.addEventListener('change',refresh);window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',refresh);
   return()=>{alive=false;generation++;media.removeEventListener('change',refresh);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh)};
  },[active,progress.dismissed,userId,householdId,notificationRevision]);
- if(!active||progress.dismissed)return null;
+ if(!active||progress.dismissed||bundledIOS)return null;
  const eventDone=hasEvent||progress.eventAdded,complete=Number(eventDone)+Number(installed)+Number(enabled);
  const installFirst=needsHomeScreen();
  const rows=[

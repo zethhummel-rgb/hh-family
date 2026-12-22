@@ -1,0 +1,80 @@
+name: HH Family private iPhone checks
+on:
+  push:
+    branches: [ios/family-internal]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    if: github.repository == 'zethhummel-rgb/hh-family' && github.ref == 'refs/heads/ios/family-internal'
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [device, simulator]
+    env:
+      CAP_TELEMETRY_DISABLED: 'true'
+      VITE_APP_ENV: production
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check sign-in, shared links and offline lists
+        run: |
+          npm ci --ignore-scripts --no-audit
+          npm ci --prefix mobile/ios --ignore-scripts --no-audit
+          npm run test:recovery
+          npm run test:invitations
+          npm run test:welcome
+          node scripts/check-offline-shopping.mjs
+          node node_modules/typescript/bin/tsc --project mobile/ios/tsconfig.json
+      - name: Package local HH Family screens
+        working-directory: mobile/ios
+        run: npm run prepare:ios
+      - name: Archive for iPhone without signing
+        if: matrix.target == 'device'
+        working-directory: mobile/ios
+        run: |
+          xcodebuild -version
+          xcodebuild -quiet -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$PWD/DerivedData" \
+            -archivePath "$PWD/DerivedData/HHFamily.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO archive
+          bash check-device.sh
+      - name: Compile and boot an iPhone simulator
+        if: matrix.target == 'simulator'
+        working-directory: mobile/ios
+        timeout-minutes: 12
+        run: bash simulator.sh build
+      - name: Check the unmodified sign-in screen
+        if: matrix.target == 'simulator'
+        working-directory: mobile/ios
+        timeout-minutes: 5
+        run: bash simulator.sh launch
+      - name: Verify app and web sync using fictional records on the runner
+        if: matrix.target == 'simulator'
+        timeout-minutes: 6
+        run: |
+          npm run build
+          node scripts/check-production-build.mjs
+          node mobile/ios/node_modules/playwright/cli.js install chromium --only-shell
+          cd mobile/ios
+          bash simulator.sh groceries
+      - name: Retain sample screenshots for layout checks
+        if: always() && matrix.target == 'simulator'
+        uses: actions/upload-artifact@v6
+        with:
+          name: hh-family-iphone
+          path: mobile/ios/results/*.png
+          if-no-files-found: ignore
+          retention-days: 2

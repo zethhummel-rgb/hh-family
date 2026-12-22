@@ -1,7 +1,8 @@
 import {supabase} from './supabase';
+import {familyWebsite} from './appAddress';
 export type InviteKind='family'|'pilot';
 export type EmailInvitation={kind:InviteKind;token:string;email:string;url:string;sent:boolean;error:string};
-export function invitationLink(kind:InviteKind,token:string,base=location.origin+location.pathname){const url=new URL(base);url.search='';url.hash='';url.searchParams.set(kind==='family'?'invite':'pilot',token);return url.href}
+export function invitationLink(kind:InviteKind,token:string,base=familyWebsite()){const url=new URL(base);url.search='';url.hash='';url.searchParams.set(kind==='family'?'invite':'pilot',token);return url.href}
 export async function sendInvitationEmail(kind:InviteKind,token:string){
  const initial=await supabase.auth.getSession();const session=initial.data.session;if(initial.error||!session)throw Error('Sign in again to send an invitation.');
  const invoke=(access:string)=>supabase.functions.invoke('invitation-email',{body:{action:'send',kind,token},headers:{Authorization:'Bearer '+access}});

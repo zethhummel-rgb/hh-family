@@ -1,0 +1,14 @@
+/* Keep the brand and navigation clear of the camera and home indicator. */
+body .auth-layout.website-auth {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: max(28px, env(safe-area-inset-bottom, 0px));
+}
+body .main-wrap .portal-header {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+@media (orientation: landscape) {
+  body .main-wrap .portal-header, body .auth-layout.website-auth {
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+}

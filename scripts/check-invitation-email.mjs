@@ -124,12 +124,17 @@ f=server({claimError:{message:'This invitation is unavailable, expired, or not y
 f=server({sendError:Error('synthetic SMTP failure with secret')});response=await f.request();assert.equal(response.status,400);assert.equal(f.calls[1].payload.status,'failed');assert.ok(!(await response.text()).includes('secret'));
 f=server({finishError:true});assert.equal((await f.request()).status,200);assert.equal(f.sent.length,1);assert.equal(f.calls.length,2);
 
+const liveIOS=compile('src/appAddress.ts',{},{__HH_BUNDLED_IOS__:true});
+const nativeInvites=compile('src/invitationEmail.ts',{'./appAddress':liveIOS,'./supabase':{}});
+assert.equal(nativeInvites.invitationLink('family',token),'https://app.hhfamily.ca/?invite='+token);
+assert.equal(nativeInvites.invitationLink('pilot',token),'https://app.hhfamily.ca/?pilot='+token);
+assert.equal(new URL('?reset=1',liveIOS.familyWebsite()).href,'https://app.hhfamily.ca/?reset=1');
 const session=(access_token='old',userId='owner')=>({access_token,user:{id:userId}});
 const failed=status=>({data:null,error:{context:{status,json:async()=>({error:'Safe delivery error'})}}});
 function client({sessions=[session()],results=[{data:{sent:true},error:null}],refreshed=session('fresh')}={}){
  const calls=[],rpcs=[];let reads=0,refreshes=0;
  const api={auth:{getSession:async()=>({data:{session:sessions[Math.min(reads++,sessions.length-1)]},error:null}),refreshSession:async()=>{refreshes++;return{data:{session:refreshed},error:null}}},functions:{invoke:async(name,args)=>{calls.push({name,...args});return results[Math.min(calls.length-1,results.length-1)]}},rpc:async(name,args)=>{rpcs.push({name,...args});return{data:name==='create_household_invite'?token:{token},error:null}}};
- return{...compile('src/invitationEmail.ts',{'./supabase':{supabase:api}},{location:{origin:'https://example.invalid',pathname:'/hh/'}}),calls,rpcs,get refreshes(){return refreshes}};
+ return{...compile('src/invitationEmail.ts',{'./supabase':{supabase:api},'./appAddress':compile('src/appAddress.ts',{},{location:{origin:'https://example.invalid',pathname:'/hh/'}})},{location:{origin:'https://example.invalid',pathname:'/hh/'}}),calls,rpcs,get refreshes(){return refreshes}};
 }
 f=client();let result=await f.createEmailInvitation('family',' GUEST@EXAMPLE.INVALID ');assert.equal(result.sent,true);assert.equal(f.rpcs[0].name,'create_household_invite');assert.equal(f.rpcs[0].invite_email,invite.email);assert.ok(result.url.includes('?invite='+token));
 f=client();result=await f.createEmailInvitation('pilot',invite.email);assert.equal(f.rpcs[0].name,'pilot_invitations');assert.ok(result.url.includes('?pilot='+token));

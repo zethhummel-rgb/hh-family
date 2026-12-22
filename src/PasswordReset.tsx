@@ -3,11 +3,12 @@ import {useEffect,useRef,useState} from 'react';
 import {createClient} from '@supabase/supabase-js';
 import {ArrowRight,Check,KeyRound,Mail} from 'lucide-react';
 import {publicConfig} from './config';
+import {familyWebsite} from './appAddress';
 import {createPasswordRecovery,recoveryClientOptions} from './passwordRecovery';
 
 export function makePasswordRecovery(){
  const client=createClient(publicConfig.url,publicConfig.key,recoveryClientOptions);
- return createPasswordRecovery(client.auth,new URL('?reset=1',location.origin+location.pathname).href);
+ return createPasswordRecovery(client.auth,new URL('?reset=1',familyWebsite()).href);
 }
 export default function PasswordReset({initialEmail='',onClose,makeRecovery=makePasswordRecovery}:{initialEmail?:string;onClose:()=>void;makeRecovery?:typeof makePasswordRecovery}){
  const [recovery]=useState(makeRecovery),[step,setStep]=useState<'request'|'code'|'done'>('request');
