@@ -129,7 +129,11 @@ let server,browser,page,serve=true,writes=0,failWrites=false,failHolidaySave=fal
  assert.equal(await strip.getByRole('button').count(),7);
  assert.equal(await week.locator('[data-date="2026-12-02"] .agenda-no-plans').innerText(),'No plans');
  await strip.getByRole('button',{name:/View Tuesday, December 1,/}).click();
- await page.getByRole('dialog').getByRole('button',{name:/Overnight trip/}).click();
+ const overnight=page.getByRole('dialog');
+ await overnight.getByRole('button',{name:/^Delete event · Overnight trip/}).click();
+ await page.getByRole('alertdialog').getByRole('button',{name:'Continue',exact:true}).click();
+ await page.getByRole('alertdialog').getByRole('button',{name:'Keep event',exact:true}).click();
+ await overnight.locator('.event-card').filter({hasText:'Overnight trip'}).click();
  await page.getByRole('button',{name:'Close event details'}).click();
  await page.getByRole('dialog').getByRole('heading',{name:'Tuesday, December 1'}).waitFor();
  await page.getByRole('button',{name:'Close day plans'}).click();
