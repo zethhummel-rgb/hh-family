@@ -1,3 +1,4 @@
+import DeleteEvent from './DeleteEvent';
 import {useTutorialPractice} from './InteractiveTutorial';
 import InputCardHandle from './InputCardHandle';
 import EventLocationInput from './EventLocationInput';
@@ -6,7 +7,7 @@ import {useUnsavedChanges,useModalScrollLock} from './useUnsavedChanges';
 import {reminderLabel} from '../supabase/functions/google-calendar/reminders';
 import {selectedPeople,personLabel,isUnassigned,type PersonProfile} from './people';
 import {useContext,useEffect,useId,useRef,useState} from 'react';
-import {Bell,BellPlus,Check,Repeat2,Timer,Trash2} from 'lucide-react';
+import {Bell,BellPlus,Check,Repeat2,Timer} from 'lucide-react';
 import {type FamilyEvent,type EventDraft,movedEventEnd,dayKey,eventDate,eventEndDate,eventRequestId,shiftDay,timePart,zonedISO} from './calendarData';
 import {buildRecurrence,readRecurrence,repeatDescription,type RepeatFrequency,type RepeatOptions} from '../supabase/functions/google-calendar/recurrence';
 type Props={event:FamilyEvent|null;date:string;profiles:PersonProfile[];connected:boolean;onClose:()=>void;onSave:(draft:EventDraft,current:FamilyEvent|null,requestId:string)=>Promise<FamilyEvent|undefined>;onDelete:(event:FamilyEvent)=>Promise<void>;onLoadSeries:(event:FamilyEvent)=>Promise<FamilyEvent>};
@@ -28,7 +29,7 @@ export default function EventEditor({event,date,profiles,connected,onClose,onSav
  const [reminder,setReminder]=useState<number|null>(event?.reminder_minutes===30?null:event?.reminder_minutes??null);
  const [current,setCurrent]=useState(event),[scope,setScope]=useState<'occurrence'|'series'>('occurrence');
  const [placeId,setPlaceId]=useState(event?.location_place_id??null);
- const [title,setTitle]=useState(event?.title||''),[description,setDescription]=useState(event?.description||''),[location,setLocation]=useState(event?.location||''),[taggedIds,setTaggedIds]=useState<string[]>(()=>selectedPeople(event,profiles)),[tagsChanged,setTagsChanged]=useState(false),[unassigned,setUnassigned]=useState(()=>!!event&&isUnassigned(event)),[start,setStart]=useState(event?eventDate(event):date),[end,setEnd]=useState(event?(event.all_day?eventEndDate(event):dayKey(new Date(event.ends_at))):date),[startTime,setStartTime]=useState(event&&!event.all_day?timePart(event.starts_at):'09:00'),[endTime,setEndTime]=useState(event&&!event.all_day?timePart(event.ends_at):'09:30'),[allDay,setAllDay]=useState(event?.all_day||false),[error,setError]=useState(''),[confirmDelete,setConfirmDelete]=useState(false);
+ const [title,setTitle]=useState(event?.title||''),[description,setDescription]=useState(event?.description||''),[location,setLocation]=useState(event?.location||''),[taggedIds,setTaggedIds]=useState<string[]>(()=>selectedPeople(event,profiles)),[tagsChanged,setTagsChanged]=useState(false),[unassigned,setUnassigned]=useState(()=>!!event&&isUnassigned(event)),[start,setStart]=useState(event?eventDate(event):date),[end,setEnd]=useState(event?(event.all_day?eventEndDate(event):dayKey(new Date(event.ends_at))):date),[startTime,setStartTime]=useState(event&&!event.all_day?timePart(event.starts_at):'09:00'),[endTime,setEndTime]=useState(event&&!event.all_day?timePart(event.ends_at):'09:30'),[allDay,setAllDay]=useState(event?.all_day||false),[error,setError]=useState('');
  const initialRepeat=readRecurrence(event?.recurrence,event?.all_day||false);
  const [frequency,setFrequency]=useState<RepeatFrequency|'none'|'existing'>(initialRepeat?.frequency||(event?.recurrence?.length?'existing':'none')),[repeat,setRepeat]=useState<RepeatOptions>(initialRepeat||defaults),[repeatDirty,setRepeatDirty]=useState(false);
  const snapshot=JSON.stringify([title,description,location,placeId,taggedIds,tagsChanged,unassigned,start,end,startTime,endTime,allDay,frequency,repeat,countdown,reminder30,reminder]);
@@ -41,7 +42,7 @@ export default function EventEditor({event,date,profiles,connected,onClose,onSav
  const occurrenceOnly=!!event?.series_id&&scope==='occurrence',wholeSeries=!!current?.recurrence?.length&&scope==='series';
  const modal=useRef<HTMLElement>(null),busyRef=useRef(busy),closeRef=useRef(onClose),requestId=useRef(eventRequestId());busyRef.current=busy;closeRef.current=guard.requestClose;
  useEffect(()=>{const previous=document.activeElement as HTMLElement;modal.current?.querySelector('input')?.focus();const key=(e:KeyboardEvent)=>{if(e.key==='Escape'&&!busyRef.current)closeRef.current();if(e.key==='Tab'){const a=Array.from(modal.current?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled)')||[]);if(e.shiftKey&&document.activeElement===a[0]){e.preventDefault();a.at(-1)?.focus()}else if(!e.shiftKey&&document.activeElement===a.at(-1)){e.preventDefault();a[0]?.focus()}}};document.addEventListener('keydown',key);return()=>{document.removeEventListener('keydown',key);previous?.focus({preventScroll:true})}},[]);
- function loadFields(e:FamilyEvent){resetBaseline.current=true;setCurrent(e);setCountdown(e.countdown_enabled===true);setReminder30(e.reminder_30_enabled!==false);setReminder(e.reminder_minutes===30?null:e.reminder_minutes??null);setTitle(e.title);setDescription(e.description);setLocation(e.location);setPlaceId(e.location_place_id??null);setTaggedIds(selectedPeople(e,profiles));setTagsChanged(false);setUnassigned(isUnassigned(e));setStart(eventDate(e));setEnd(e.all_day?eventEndDate(e):dayKey(new Date(e.ends_at)));setStartTime(e.all_day?'09:00':timePart(e.starts_at));setEndTime(e.all_day?'10:00':timePart(e.ends_at));setAllDay(e.all_day);const r=readRecurrence(e.recurrence,e.all_day);setFrequency(r?.frequency||(e.recurrence?.length?'existing':'none'));setRepeat(r||defaults);setRepeatDirty(false);setConfirmDelete(false)}
+ function loadFields(e:FamilyEvent){resetBaseline.current=true;setCurrent(e);setCountdown(e.countdown_enabled===true);setReminder30(e.reminder_30_enabled!==false);setReminder(e.reminder_minutes===30?null:e.reminder_minutes??null);setTitle(e.title);setDescription(e.description);setLocation(e.location);setPlaceId(e.location_place_id??null);setTaggedIds(selectedPeople(e,profiles));setTagsChanged(false);setUnassigned(isUnassigned(e));setStart(eventDate(e));setEnd(e.all_day?eventEndDate(e):dayKey(new Date(e.ends_at)));setStartTime(e.all_day?'09:00':timePart(e.starts_at));setEndTime(e.all_day?'10:00':timePart(e.ends_at));setAllDay(e.all_day);const r=readRecurrence(e.recurrence,e.all_day);setFrequency(r?.frequency||(e.recurrence?.length?'existing':'none'));setRepeat(r||defaults);setRepeatDirty(false)}
  async function loadScope(next:'occurrence'|'series'){
   if(!event||next===scope)return;setBusy(true);setError('');
   try{const target=next==='series'?await onLoadSeries(event):event;loadFields(target);setScope(next)}catch(e){setError(errorText(e))}finally{setBusy(false)}
@@ -72,11 +73,11 @@ export default function EventEditor({event,date,profiles,connected,onClose,onSav
   }catch(e){setError(errorText(e))}finally{busyRef.current=false;setBusy(false)}
  }
  const repeatEnabled=frequency!=='none'&&frequency!=='existing';
- const changeLabel=wholeSeries?'the whole series':event?.recurring?'this occurrence':'this event';
  return <div className="modal-backdrop input-card-backdrop" onClick={e=>{if(e.target===e.currentTarget&&!busy)guard.requestClose()}}>
   <section className="modal event-modal compact-event-modal" role="dialog" aria-modal="true" aria-labelledby="event-editor-title" ref={modal}>
    <InputCardHandle onRequestClose={()=>guard.requestClose()} modal={modal} dirty={dirty} busy={busy} onClose={onClose} onSave={submitEvent}/><header className="event-editor-header"><button type="button" className="event-cancel" aria-label="Close event editor" disabled={busy} onClick={()=>guard.requestClose()}>Cancel</button><h2 id="event-editor-title">{current?'Edit event':'New event'}</h2><div className="event-save-bar"><button type="submit" form={formId} className="button primary" aria-label={wholeSeries?'Save whole series':current?'Save changes':'Add event'} disabled={busy||!title.trim()}>{saving?'Saving…':'Save'}</button></div></header>
    <div className="event-editor-body">
+    {current&&!tutorial.active&&<div className="event-delete-shortcut"><DeleteEvent event={current} disabled={busy} onDelete={onDelete} onClose={onClose} unsaved={dirty}/></div>}
     {error&&<div className="error" role="alert" ref={errorTarget} tabIndex={-1}>{error}</div>}
     {connected&&<p className="event-context-note">Your Google calendar stays active until its HH transfer is verified.</p>}
     {event?.series_id&&<div className="series-scope"><label>Apply changes to<select value={scope} disabled={busy} onChange={e=>changeScope(e.target.value as 'occurrence'|'series')}><option value="occurrence">Only this occurrence</option><option value="series">The whole series</option></select></label><p className="field-help">{busy?'Loading.':scope==='series'?'Changes apply to every occurrence.':'Other dates in this series stay as they are.'} Switching reloads the saved details.</p></div>}
@@ -116,7 +117,6 @@ export default function EventEditor({event,date,profiles,connected,onClose,onSav
      <div className="event-input-group event-notes"><label>Notes<textarea aria-label="Notes (optional)" rows={2} maxLength={4000} value={description} onChange={e=>setDescription(e.target.value)} placeholder="Anything the family should know…"/></label></div>
      <p className="event-context-note">Times shown in Eastern time.</p>
     </fieldset></form>
-       {current&&<div className="event-delete">{confirmDelete?<><p>Delete {changeLabel} for everyone?</p><button className="button danger" disabled={busy} onClick={async()=>{setBusy(true);setError('');try{await onDelete(current);onClose()}catch(e){setError(errorText(e))}finally{setBusy(false)}}}>Yes, delete {wholeSeries?'whole series':current.recurring?'occurrence':'event'}</button><button className="text-button" disabled={busy} onClick={()=>setConfirmDelete(false)}>Keep event</button></>:<button className="text-button" disabled={busy} onClick={()=>setConfirmDelete(true)}><Trash2 size={15}/>Delete {wholeSeries?'whole series':current.recurring?'occurrence':'event'}</button>}</div>}
 
    </div>
    {guard.confirmation}

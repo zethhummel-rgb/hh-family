@@ -39,3 +39,7 @@ verify_jwt = false
 # Checks the signed-in admin and the separate server-to-server release credential.
 [functions.hh-release-dispatch]
 verify_jwt = false
+
+# Checks Supabase user, admin role, MFA and release operator in the handler.
+[functions.hh-apple-release]
+verify_jwt = false

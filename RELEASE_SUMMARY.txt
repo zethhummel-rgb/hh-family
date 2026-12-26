@@ -1,1 +1,1 @@
-Open Calendar settings and turn on “Show family names in event titles” to see who each plan is for in your Google calendar. Your household’s titles in HH stay the same.
+V1.1 · A tidier Home, quick event deletion with two confirmations, and new controls for text size, bold text, contrast and motion in Settings. Find your weekly overview under More and your app version at the bottom of Settings.

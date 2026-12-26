@@ -28,7 +28,7 @@ assert.deepEqual(recipients({...event,person_ids:undefined,person:'Zeth'},member
 const subscription={endpoint:'https://web.push.apple.com/test',keys:{p256dh:'A'.repeat(87),auth:'B'.repeat(22)}};assert.equal(validSubscription(subscription).endpoint,subscription.endpoint);
 for(const endpoint of['http://fcm.googleapis.com/x','https://127.0.0.1/x','https://fcm.googleapis.com.evil.test/x','https://user:password@fcm.googleapis.com/x','https://web.push.apple.com:444/x','https://metadata.google.internal/x'])assert.throws(()=>validSubscription({...subscription,endpoint}));
 const transitionModule=await import('data:text/javascript;base64,'+Buffer.from(compile(fs.readFileSync(new URL('../supabase/functions/google-calendar/transition.ts',import.meta.url),'utf8'))).toString('base64'));
-const raw=fs.readFileSync(new URL('../supabase/functions/event-reminders/index.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'');
+const raw=fs.readFileSync(new URL('../supabase/functions/event-reminders/index.ts',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'');
 const hid='11111111-1111-4111-8111-111111111111';
 function fixture({reminder30=true,minutesBefore=14,member=true,validToken=true,connected=false,removed=false,stale=false,cancelled=false,expired=false,task=false,completedTask=false,futureTask=false,googleFailure=false,cronSecret='scheduler-only',exhaustWork=false,nativeReady=!connected,transition=false,transitionFailure=false,cutoverPaused=false}={}){
  let handler,pushes=0,claimed=false,retired=false;const calls=[];

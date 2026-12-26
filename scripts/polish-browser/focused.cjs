@@ -17,7 +17,7 @@ const exp=Math.floor(Date.now()/1000)+86400;
 const b64=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
 const session={access_token:[b64({alg:'HS256',typ:'JWT'}),b64({exp,sub:uid,aud:'authenticated',role:'authenticated',session_id:home}),'fixture'].join('.'),refresh_token:'fixture',expires_in:86400,expires_at:exp,token_type:'bearer',user};
 let server,browser,page,serve=true,writes=0,failWrites=false,householdUseReports=0;
-const addressLookups=[],savedEvents=[];
+const addressLookups=[],savedEvents=[],deleted=[];
 const suggestedStreet='12 Main Street, Example City, ON, Canada';
 const venueSuggestion={placeId:'fixture-venue-id',name:'Hops & Barley Restaurant & Lounge',address:'Vincent Massey Drive, Cornwall, ON'};
 const hotelSuggestion={placeId:'fixture-hotel-id',name:'Best Western Parkway Inn & Conference Centre',address:'1515 Vincent Massey Dr, Cornwall, ON'};
@@ -54,6 +54,8 @@ let managedHomes=[
    else if(table==='record_household_use'){assert.deepEqual(req.postDataJSON(),{target_household:home});householdUseReports++;data=null;}
    else if(table==='pilot_status')data={is_host:true};
    else if(table==='hh_admin_dashboard')data={requests:[],invitations:[],capacity:{used:0,total:14}};
+   else if(table==='hh_admin_releases')data={releases:[],can_release:false};
+   else if(table==='hh-release-dispatch')data={available:false};
    else if(table==='hh_admin_status')data={is_admin:true,requires_mfa:false};
    else if(table==='event-addresses'){
     const {query,placeId}=req.postDataJSON();if(query)addressLookups.push(query);
@@ -62,6 +64,7 @@ let managedHomes=[
      placeId===venueSuggestion.placeId?{status:'ok',suggestions:[],venues:[venueSuggestion]}:
      {status:'ok',suggestions:[suggestedStreet,'124 Main Street, Example City, ON, Canada']};
    }
+   else if(table==='household_events'&&req.method()==='DELETE'){deleted.push(u.searchParams.get('id').slice(3));data=[{id:deleted[0]}]}
    else if(table==='household_events'&&['POST','PATCH'].includes(req.method())){
     const draft=req.postDataJSON();
     if(req.method()==='POST'){savedEvents.push(draft);data=[{id:draft.id}]}
@@ -102,7 +105,7 @@ let managedHomes=[
    else if(table==='household_members'){if(req.method()==='PATCH')Object.assign(member,req.postDataJSON());data=[member];}
    else if(table==='household_people')data=['Jamie Morgan','Riley Morgan','Casey Morgan'].map((display_name,i)=>({id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa'+i,household_id:home,display_name,calendar_color:['#E78725','#467EB6','#C46B8C'][i],linked_user_id:null}));
    else if(table==='households')data={calendar_id:'',name:'Test Market Home'};
-   else if(['household_notes','household_meal_plans','household_meal_recipes','household_events','household_grocery_staples'].includes(table)){data=({household_notes:[note],household_meal_plans:[meal],household_meal_recipes:[{...meal,id:'99999999-9999-4999-8999-999999999999',title:'Camp stew'}],household_events:[event,...savedEvents],household_grocery_staples:[staple]})[table];const id=u.searchParams.get('id')?.slice(3);if(id)data=data.filter(row=>row.id===id);}
+   else if(['household_notes','household_meal_plans','household_meal_recipes','household_events','household_grocery_staples'].includes(table)){data=({household_notes:[note],household_meal_plans:[meal],household_meal_recipes:[{...meal,id:'99999999-9999-4999-8999-999999999999',title:'Camp stew'}],household_events:[event,...savedEvents].filter(row=>!deleted.includes(row.id)),household_grocery_staples:[staple]})[table];const id=u.searchParams.get('id')?.slice(3);if(id)data=data.filter(row=>row.id===id);}
    else if(table==='household_items'){if(failWrites&&['POST','PATCH'].includes(req.method())){await route.fulfill({status:503,json:{message:'Fixture unavailable'}});return;}
      const id=u.searchParams.get('id')?.slice(3),version=u.searchParams.get('reminder_version')?.slice(3);
      const match=products.filter(p=>(!id||p.id===id)&&(!version||p.reminder_version===Number(version))&&(!u.searchParams.get('kind')||p.kind===u.searchParams.get('kind').slice(3)));
@@ -122,8 +125,64 @@ let managedHomes=[
  function pass(name){checks.push(name);fs.writeFileSync(path.join(out,'focused.json'),JSON.stringify({checks,errors},null,2));console.log('PASS '+name)}
  async function nav(name){await page.locator('.mobile-nav').getByRole('button',{name,exact:true}).click()}
  async function protect(close,field,value){await close();await page.getByRole('alertdialog').waitFor();await page.getByRole('button',{name:'Keep editing',exact:true}).click();assert.equal(await field.inputValue(),value);await close();await page.getByRole('button',{name:'Discard',exact:true}).click()}
- await page.goto(url);await page.locator('.home-family-name').first().waitFor();await page.waitForFunction(()=>document.querySelector('.getting-started-toggle')?.getAttribute('aria-expanded')==='false');await page.locator('.getting-started-toggle').click();assert.equal(await page.locator('.getting-started-toggle').getAttribute('aria-expanded'),'true');await page.reload();await page.locator('.home-family-name').first().waitFor();assert.equal(await page.locator('.getting-started-toggle').getAttribute('aria-expanded'),'false');pass('Returning-family checklist starts collapsed and can still be expanded');
+ await page.clock.setFixedTime(new Date('2026-12-01T14:00:00Z'));await page.goto(url);await page.locator('.home-family-name').first().waitFor();await page.waitForFunction(()=>document.querySelector('.getting-started-toggle')?.getAttribute('aria-expanded')==='false');await page.locator('.getting-started-toggle').click();assert.equal(await page.locator('.getting-started-toggle').getAttribute('aria-expanded'),'true');await page.reload();await page.locator('.home-family-name').first().waitFor();assert.equal(await page.locator('.getting-started-toggle').getAttribute('aria-expanded'),'false');pass('Returning-family checklist starts collapsed and can still be expanded');
  assert.ok(householdUseReports>0,'Opening a signed-in household records a visit');
+ if(process.env.HH_UI_CHECKS==='1'){
+  const button=name=>page.getByRole('button',{name,exact:true});
+  const shot=async name=>{if(process.env.HH_UI_PREVIEW)await page.screenshot({path:path.join(process.env.HH_UI_PREVIEW,name+'.png'),animations:'disabled'})};
+  const fits=async()=>assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+  await page.setViewportSize({width:390,height:844});
+  await page.evaluate(()=>window.scrollTo(0,0));
+  await shot('Home');
+  assert.equal(await page.getByText(/next 7 days/i).count(),0);
+  await button('Open Settings').click();
+  await page.locator('.settings-version').scrollIntoViewIfNeeded();
+  assert.match(await page.locator('.settings-version').innerText(),/Web V1\.1 \(Build 4\.5\)/);
+  await shot('Settings');
+  await page.getByText('Accessibility',{exact:true}).click();
+  const sample=page.locator('.reading-example span');
+  const measure=()=>sample.evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
+  const normal=await measure();
+  await page.getByRole('radio',{name:'Extra large',exact:true}).check();
+  assert.ok(await measure()>=normal*1.25);
+  for(const label of ['Bold text','Higher contrast','Reduce motion'])await page.getByText(label,{exact:true}).click();
+  await fits();await shot('Accessibility');
+  await page.setViewportSize({width:320,height:770});
+  await fits();
+  await page.reload();await page.locator('.home-family-name').first().waitFor();await fits();
+  assert.equal(await page.evaluate(()=>document.documentElement.matches('[data-hh-size=larger][data-hh-bold][data-hh-contrast][data-hh-motion]')),true);
+  await shot('Large home');
+  await button('Open Settings').click();await page.getByText('Accessibility',{exact:true}).click();await button('Restore defaults').click();
+  assert.equal(await measure(),normal);
+  await button('Done').click();pass('Readable text, contrast and motion persist, reset and fit small screens');
+  await page.setViewportSize({width:390,height:844});
+  await nav('Calendar');await button('Month').click();
+  await page.locator('.day-cell.today').click();
+  const day=page.locator('.calendar-day-modal');
+  const trash=day.getByRole('button',{name:/^Delete event · Camp registration/});
+  await trash.waitFor();await shot('Day pop-up');
+  const box=await trash.boundingBox();assert.ok(box.width>=44&&box.height>=44);
+  await trash.click();await button('Continue').click();await page.keyboard.press('Escape');
+  await day.waitFor();assert.equal(deleted.length,0);
+  await day.getByText(event.title,{exact:true}).first().click();
+  await page.locator('.event-details').waitFor(); await shot('Event details');
+  await button('Delete event').click();
+  await button('Keep event').click();
+  await button('Delete event').click();await button('Continue').click();await shot('Confirm deletion');
+  await button('Keep event').click(); assert.equal(deleted.length,0);
+  await button('Edit').click();
+  await button('Delete event').click();await button('Continue').click();
+  assert.equal(deleted.length,0);
+  await button('Keep event').click();
+  await button('Close event editor').click();
+  await page.locator('.day-cell.today').click();
+  await trash.click();await button('Continue').click();await button('Yes, delete event').click();
+  await page.getByRole('alertdialog').waitFor({state:'detached'});
+  assert.deepEqual(deleted,[event.id]);
+  await page.getByText(event.title,{exact:true}).first().waitFor({state:'hidden'});
+  pass('Day pop-up, details and editor use two confirmations, either cancellation preserves the event and one confirmed delete is sent');
+  assert.deepEqual(errors,[]);return;
+ }
  const reportsBeforeInteraction=householdUseReports;
  await page.evaluate(()=>{const realNow=performance.now.bind(performance);performance.now=()=>realNow()+16000});
  const activityReport=page.waitForResponse(response=>response.url().endsWith('/record_household_use')&&response.ok());
@@ -131,7 +190,9 @@ let managedHomes=[
  await activityReport;
  assert.equal(householdUseReports,reportsBeforeInteraction+1,'Using the existing session records activity again');
  assert.equal(await page.getByRole('button',{name:/^Manage households/}).count(),0,'Settings has no separate household-management screen');
- await page.getByRole('link',{name:/^Admin Dashboard/}).click();
+ assert.equal(await page.getByRole('link',{name:/^Admin Dashboard/}).count(),0);
+ await page.evaluate(session=>sessionStorage.setItem('hh-test:hh-admin-console:v1',JSON.stringify(session)),session);
+ await page.goto(new URL('admin.html',url).href);
  await page.getByRole('navigation',{name:'Admin Dashboard'}).getByRole('button',{name:'Manage households',exact:true}).click();
  await page.getByRole('heading',{name:'Manage households',exact:true}).waitFor();
  const recorded=page.locator('.admin-household-row').filter({hasText:'Recorded home'});

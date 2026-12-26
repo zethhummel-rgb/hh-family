@@ -1,0 +1,21 @@
+.event-quick-delete {
+  display:inline-flex; align-items:center; justify-content:center; gap:7px;
+  min-height:44px; border:1px solid currentColor; border-radius:12px;
+  padding:8px 13px; font:inherit; font-size:.9rem; font-weight:600;
+  background:var(--paper,transparent); color:var(--danger,#a33238); cursor:pointer;
+}
+.event-quick-delete svg { flex:none; }
+.event-delete-shortcut {display:flex; justify-content:flex-end; margin:0 0 10px}
+.event-details-actions {flex-wrap:wrap; gap:12px}
+.event-to-remove {overflow-wrap:anywhere}
+.choice-dialog .choice-actions button {height:auto; min-height:44px; white-space:normal}
+
+/* The trash control is a sibling so opening the event and deleting cannot trigger one another. */
+.calendar-day-events .day-plan-row {position:relative;min-width:0}
+.calendar-day-events .day-plan-row .event-card {width:100%;min-height:60px;padding-inline-end:56px;overflow-wrap:anywhere}
+.calendar-day-events .day-trash {
+  position:absolute;right:6px;top:50%;transform:translateY(-50%);width:44px;height:44px;
+  padding:0; border:0; background:transparent; color:var(--danger,#a33238)
+}
+.calendar-day-events .day-trash:is(:hover,:focus-visible) {background:color-mix(in srgb,currentColor 9%,transparent)}
+.calendar-day-events .day-trash:disabled {opacity:.5}

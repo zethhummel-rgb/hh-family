@@ -49,6 +49,7 @@ jobs:
           npm run test:database
           node scripts/check-hh-admin-releases-database.mjs
           node scripts/check-hh-release-dispatch.mjs
+          node --experimental-strip-types scripts/check-apple-release.mjs
           npm run test:invitations
           node scripts/check-event-guests.mjs
           npm run test:recovery

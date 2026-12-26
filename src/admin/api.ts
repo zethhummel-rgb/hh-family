@@ -1,4 +1,19 @@
-import type {SupabaseClient} from '@supabase/supabase-js';
+import {createClient, type SupabaseClient} from '@supabase/supabase-js';
+import {authNamespace, publicConfig} from '../config';
+
+const storageKey = `${authNamespace}hh-admin-console:v1`;
+let standaloneClient: SupabaseClient | undefined;
+export function standaloneAdminClient(): SupabaseClient {
+  return standaloneClient ??= createClient(publicConfig.url, publicConfig.key, {
+    auth: {
+      storageKey,
+      storage: window.sessionStorage,
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: false,
+    },
+  });
+}
 
 export type AdminClient = SupabaseClient;
 export type GetAdminClient = () => Promise<AdminClient>;

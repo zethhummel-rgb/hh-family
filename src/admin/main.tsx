@@ -1,23 +1,79 @@
 import {lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
-import {ArrowUpRight, Bell, MessageSquare, PackageCheck, Palette, Star, Ticket, Users} from 'lucide-react';
+import {ArrowUpRight, Bell, LogOut, MessageSquare, PackageCheck, Palette, Star, Ticket, Users} from 'lucide-react';
 import {testEnvironment} from '../config';
 import {appReleaseVersion} from '../releaseVersion';
+import {productVersion} from '../versionLabel';
 import {
   createPilotInvitation, familyAppUrl, getAdminStatus, getDashboard,
-  nudgePilotInvitation, pilotInvitationUrl, sendPilotInvitation,
+  nudgePilotInvitation, pilotInvitationUrl, sendPilotInvitation, standaloneAdminClient,
   type AdminClient, type DashboardSnapshot, type GetAdminClient, type PilotInvitation, type PilotRemoval,
 } from './api';
 import ContentPanel from './ContentPanel';
 import Inbox from './Inbox';
 import './styles.css';
+import './dashboard.css';
 
 const logo = new URL('./icons/hh-192.png', familyAppUrl).href;
-const SharedSession = lazy(() => import('./SharedSession'));
 const ReleasePanel = lazy(() => import('./ReleasePanel'));
 const AdminHouseholds = lazy(() => import('../AdminHouseholds'));
+type Gate = 'loading' | 'sign-in' | 'verify' | 'ready';
 type Factor = {id: string; type: 'totp' | 'phone'; qr?: string; secret?: string};
 type Receipt = {email: string; token: string; delivery: 'sending' | 'sent' | 'unconfirmed' | 'preview'};
+
+function StandaloneAdmin() {
+  const adminClient = standaloneAdminClient();
+  const [gate, setGate] = useState<Gate>('loading');
+  const [notice, setNotice] = useState('');
+
+  async function openSession() {
+    const identity = await adminClient.auth.getUser();
+    if (identity.error || !identity.data.user?.email_confirmed_at) throw Error('Verify your sign-in and try again.');
+    const status = await getAdminStatus(adminClient);
+    if (!status.is_admin) {
+      await adminClient.auth.signOut({scope: 'local'});
+      setGate('sign-in');
+      setNotice('This account does not have HH Admin access.');
+      return;
+    }
+    setGate(status.requires_mfa ? 'verify' : 'ready');
+  }
+
+  useEffect(() => {
+    const {data: {subscription}} = adminClient.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') setGate('sign-in');
+    });
+    async function restoreSession() {
+      try {
+        const {data, error} = await adminClient.auth.getSession();
+        if (error) throw error;
+        if (data.session) await openSession();
+        else setGate('sign-in');
+      } catch {
+        setNotice('Admin access could not be checked. Sign in again to retry.');
+        setGate('sign-in');
+      }
+    }
+    const visible = () => { if (!document.hidden) void restoreSession(); };
+    document.addEventListener('visibilitychange',visible);
+    void restoreSession();
+    return () => {subscription.unsubscribe();document.removeEventListener('visibilitychange',visible);};
+  }, []);
+
+  async function signOut() {
+    const {error} = await adminClient.auth.signOut({scope: 'local'});
+    if (error) throw Error('Sign-out could not be completed. Try again.');
+    setNotice('');
+    setGate('sign-in');
+  }
+
+  return <>
+    {gate === 'ready' && <AdminWorkspace getClient={async () => adminClient} signOut={signOut} />}
+    {gate === 'verify' && <VerifyAdmin client={adminClient} onVerified={openSession} signOut={signOut} />}
+    {gate === 'sign-in' && <SignIn client={adminClient} onSignedIn={openSession} notice={notice} clearNotice={() => setNotice('')} />}
+    {gate === 'loading' && <CheckingAccess />}
+  </>;
+}
 
 function CheckingAccess() {
   return <main className="auth-card"><p role="status">Checking admin access…</p></main>;
@@ -29,15 +85,11 @@ function HHAdmin() {
       <div className="shell masthead-inner">
         <div className="brand"><img src={logo} alt="" width="35" height="35" /><span>HH Admin</span></div>
         {testEnvironment && <span className="environment">TEST</span>}
-        <span className="admin-version" aria-label={`App version ${appReleaseVersion}`}>{appReleaseVersion}</span>
+        <span className="admin-version">V{productVersion} · Web build {appReleaseVersion.slice(1)}</span>
         <a className="home-link" href={familyAppUrl.href}>Open HH <ArrowUpRight size={15} aria-hidden="true" /></a>
       </div>
     </header>
-    <Suspense fallback={<CheckingAccess />}>
-      <SharedSession verify={({userId, client, recheck}) => <VerifyAdmin key={userId} client={client} onVerified={recheck} />}>
-        {({userId, getClient}) => <AdminWorkspace key={userId} getClient={getClient} />}
-      </SharedSession>
-    </Suspense>
+    <StandaloneAdmin />
   </>;
 }
 
@@ -45,7 +97,41 @@ function AuthCard({title, children}: {title: string; children: ReactNode}) {
   return <main className="auth-card"><h1>{title}</h1>{children}</main>;
 }
 
-function VerifyAdmin({client, onVerified}: {client: AdminClient; onVerified: () => Promise<void>}) {
+function SignIn({client, onSignedIn, notice, clearNotice}: {client: AdminClient; onSignedIn: () => Promise<void>; notice: string; clearNotice: () => void}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    clearNotice();
+    setError('');
+    setBusy(true);
+    const form = new FormData(event.currentTarget);
+    try {
+      const {error} = await client.auth.signInWithPassword({
+        email: String(form.get('email')).trim().toLowerCase(),
+        password: String(form.get('password')),
+      });
+      if (error) throw Error('Could not sign in. Check your email and password.');
+      await onSignedIn();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Sign-in could not be completed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <AuthCard title="Admin sign in">
+    <p>Sign in with your HH administrator account. Your family app stays signed in separately.</p>
+    <form onSubmit={submit}>
+      <label>Email address<input name="email" type="email" autoComplete="username" autoCapitalize="none" required /></label>
+      <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
+      {(error || notice) && <p className="message error" role="alert">{error || notice}</p>}
+      <button className="primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+    </form>
+    <p className="install-tip">On iPhone, open this page in Safari and choose Share → Add to Home Screen.</p>
+  </AuthCard>;
+}
+
+function VerifyAdmin({client, onVerified, signOut}: {client: AdminClient; onVerified: () => Promise<void>; signOut: () => Promise<void>}) {
   const [factor, setFactor] = useState<Factor>();
   const [factorsLoaded, setFactorsLoaded] = useState(false);
   const [challengeId, setChallengeId] = useState('');
@@ -137,7 +223,7 @@ function VerifyAdmin({client, onVerified}: {client: AdminClient; onVerified: () 
       <button className="primary" disabled={busy}>Verify</button>
     </form>}
     {error && <p className="message error" role="alert">{error}</p>}
-    <a className="return-link" href={familyAppUrl.href}>Back to HH</a>
+    <button type="button" className="text-button sign-out-link" disabled={busy} onClick={() => void signOut().catch((error: Error) => setError(error.message))}>Sign out</button>
   </AuthCard>;
 }
 
@@ -159,22 +245,23 @@ function Status({value}: {value: RequestStatus}) {
 const emailStatus: Record<string, string> = {sent: 'Email submitted', sending: 'Email sending', failed: 'Email unconfirmed'};
 
 const adminViews = [
+  {id: 'releases', label: 'Releases', icon: PackageCheck, description: 'Manage web and iPhone releases for HH Family.'},
   {id: 'pilot', label: 'Pilot access', icon: Ticket, description: 'Review requests to join HH and track household invitations.'},
   {id: 'households', label: 'Manage households', icon: Users, description: 'Review pilot households and see when they last used HH.'},
   {id: 'notices', label: 'Notices & updates', icon: Bell, description: 'Preview and publish pop-ups that members see when they open HH.'},
   {id: 'palettes', label: 'Seasonal palettes', icon: Palette, description: 'Choose which seasonal and holiday themes members can use and when.'},
   {id: 'feedback', label: 'Feedback & ideas', icon: MessageSquare, description: 'Read feedback and ideas submitted by members.'},
   {id: 'ratings', label: 'App ratings', icon: Star, description: 'Manage the rating prompt and review responses.'},
-  {id: 'releases', label: 'Releases', icon: PackageCheck, description: 'Review approved builds and prepare their app update announcements.'},
 ] as const;
 type AdminView = typeof adminViews[number]['id'];
+const availableAdminViews = adminViews;
 
-function AdminWorkspace({getClient}: {getClient: GetAdminClient}) {
-  const [view, setView] = useState<AdminView>('pilot');
+function AdminWorkspace({getClient, signOut}: {getClient: GetAdminClient; signOut?: () => Promise<void>}) {
+  const [view, setView] = useState<AdminView>('releases');
   const [contentView, setContentView] = useState<'notices' | 'palettes'>();
-  const [releaseOpened, setReleaseOpened] = useState(false);
+  const [pilotOpened, setPilotOpened] = useState(false);
   const [error, setError] = useState('');
-  const activeView = adminViews.find((tab) => tab.id === view) ?? adminViews[0];
+  const activeView = availableAdminViews.find((tab) => tab.id === view) ?? availableAdminViews[0];
   return <main className="shell dashboard">
     <header className="dashboard-header">
       <div className="dashboard-heading">
@@ -182,26 +269,27 @@ function AdminWorkspace({getClient}: {getClient: GetAdminClient}) {
           <h1 id="admin-workspace-heading">{activeView.label}</h1>
           <p>{activeView.description}</p>
         </div>
+        {signOut && <button className="admin-sign-out" type="button" onClick={() => void signOut().catch((error: Error) => setError(error.message))}><LogOut size={17} aria-hidden="true" /> Sign out</button>}
       </div>
       <nav className="admin-navigation" aria-label="Admin Dashboard">
-        {adminViews.map(({id, label, icon: Icon}) => <button type="button" key={id} aria-controls="admin-workspace-panel" aria-current={id === view ? 'page' : undefined} onClick={() => {
+        {availableAdminViews.map(({id, label, icon: Icon}) => <button type="button" key={id} aria-controls="admin-workspace-panel" aria-current={id === view ? 'page' : undefined} onClick={() => {
           setView(id);
           if (id === 'notices' || id === 'palettes') setContentView(id);
-          if (id === 'releases') setReleaseOpened(true);
+          if (id === 'pilot') setPilotOpened(true);
         }}><Icon size={17} aria-hidden="true" /><span>{label}</span></button>)}
       </nav>
     </header>
     {error && <p className="message error" role="alert">{error}</p>}
     <section id="admin-workspace-panel" aria-labelledby="admin-workspace-heading">
-      <div hidden={view !== 'pilot'}><Dashboard getClient={getClient} /></div>
+      {pilotOpened && <div hidden={view !== 'pilot'}><Dashboard getClient={getClient} /></div>}
       {view === 'households' && <Suspense fallback={<p role="status">Loading households…</p>}>
         <AdminHouseholds getClient={getClient} />
       </Suspense>}
       {contentView && <div hidden={view !== 'notices' && view !== 'palettes'}><ContentPanel view={contentView} getClient={getClient} /></div>}
       {(view === 'feedback' || view === 'ratings') && <Inbox key={view} view={view} getClient={getClient} />}
-      {releaseOpened && <div hidden={view !== 'releases'}><Suspense fallback={<p role="status">Loading releases…</p>}>
+      <div hidden={view !== 'releases'}><Suspense fallback={<p role="status">Loading releases…</p>}>
         <ReleasePanel active={view === 'releases'} getClient={getClient} />
-      </Suspense></div>}
+      </Suspense></div>
     </section>
   </main>;
 }

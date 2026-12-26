@@ -1,3 +1,4 @@
+import DeleteEvent from './DeleteEvent';
 import {reminderLabel} from '../supabase/functions/google-calendar/reminders';
 import PeopleDots from './PeopleDots';
 import {EventLocationLabel} from './venueLocation';
@@ -8,7 +9,7 @@ import {useInteractiveTutorial} from './InteractiveTutorial';
 import {CalendarDays,Bell,Clock,MapPin,Users,Pencil,X} from 'lucide-react';
 import {eventDateLabel,eventTime,TIME_ZONE,type FamilyEvent} from './calendarData';
 
-export default function EventDetails({event,onClose,onEdit,profiles}:{profiles:PersonProfile[];event:FamilyEvent;onClose:()=>void;onEdit:(event:FamilyEvent)=>void}){
+export default function EventDetails({onDelete,event,onClose,onEdit,profiles}:{onDelete:(event:FamilyEvent)=>Promise<void>;profiles:PersonProfile[];event:FamilyEvent;onClose:()=>void;onEdit:(event:FamilyEvent)=>void}){
  const modal=useRef<HTMLElement>(null),close=useRef(onClose);close.current=onClose;
  const guestInvites=useContext(EventGuestContext),tutorial=useInteractiveTutorial();
  useEffect(()=>{
@@ -43,7 +44,7 @@ export default function EventDetails({event,onClose,onEdit,profiles}:{profiles:P
    {event.description&&<div className="event-details-notes"><h3>Notes</h3><p>{event.description}</p></div>}
    {event.recurring&&<p className="event-details-recurring">Part of a repeating event. Edit to change one occurrence or the whole series.</p>}
    {guestInvites&&!tutorial.active&&event.source==='home'&&(!event.recurring||event.original_date)&&<EventGuests key={event.id} event={event}/>}
-   <div className="event-details-actions"><button type="button" className="button soft" onClick={onClose}>Close</button><button type="button" className="text-button details-edit" onClick={()=>onEdit(event)}><Pencil size={15}/>Edit</button></div>
+   <div className="event-details-actions">{!tutorial.active&&<DeleteEvent event={event} onDelete={onDelete} onClose={onClose}/>}<button type="button" className="text-button details-edit" onClick={()=>onEdit(event)}><Pencil size={15}/>Edit</button></div>
   </section>
  </div>;
 }

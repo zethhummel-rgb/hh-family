@@ -27,7 +27,7 @@ const {searchParameters}=await import('data:text/javascript;base64,'+Buffer.from
 const tagsSource=fs.readFileSync(new URL('../supabase/functions/google-calendar/tags.ts',import.meta.url),'utf8');
 const {encodePersonIds,decodePersonIds}=await import('data:text/javascript;base64,'+Buffer.from(compile(tagsSource)).toString('base64'));
 const {reminderMinutes,readReminder}=await import('data:text/javascript;base64,'+Buffer.from(compile(fs.readFileSync(new URL('../supabase/functions/google-calendar/reminders.ts',import.meta.url),'utf8'))).toString('base64'));
-const raw=fs.readFileSync(new URL('../supabase/functions/google-calendar/index.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'');
+const raw=fs.readFileSync(new URL('../supabase/functions/google-calendar/index.ts',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'');
 const code=compile(raw);
 const hid='11111111-1111-4111-8111-111111111111',origin='https://hh-pilot.example.test';
 const master={id:'series1',summary:'Birthday',description:'Keep these notes',location:'Home',start:{date:'2027-02-06'},end:{date:'2027-02-07'},recurrence:['RRULE:FREQ=YEARLY'],etag:'"v1"',extendedProperties:{private:{keep:'private'},shared:{hummel_person:'Chelsea',keep:'shared'}}};

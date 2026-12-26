@@ -1,3 +1,4 @@
+import {versionLabel} from './versionLabel';
 import {useEffect,useState} from 'react';
 import {ChevronDown} from 'lucide-react';
 import {authNamespace} from './config';
@@ -6,7 +7,6 @@ import NoticeCard,{NoticeArtwork,noticeHistoryTitle,type NoticeImage} from './No
 import {isNoticeImagePath,noticeImageBucket,noticeImageExtension,noticeImageMaxBytes} from './noticeImages';
 import {isSeasonalPalette,type SeasonalPaletteId} from './palettes';
 import {isCurrentAuthClient,supabase} from './supabase';
-import {appReleaseVersion} from './releaseVersion';
 
 type MemberNotice={id:string;kind:'notice'|'update';title:string;body:string;published_at:string;image_path?:string|null;image_alt?:string|null;release_version?:string|null};
 type MemberContent={notices:MemberNotice[];acknowledgedNoticeIds:string[];seasons:SeasonalPaletteId[];expiries:Partial<Record<SeasonalPaletteId,number>>;ratingEligible:boolean};
@@ -229,7 +229,7 @@ export function MemberNoticeHistory({userId}:{userId:string}){
  return <div className="member-notice-history">
   <div className="notice-history-intro">
    <p>Read past announcements and see what changed in HH.</p>
-   <p className="notice-current-version">App version on this device <strong>{appReleaseVersion}</strong></p>
+   <p className="notice-current-version"><strong>{versionLabel}</strong></p>
   </div>
   {notices.length>0&&<ul aria-label="Published notices and updates">
    {notices.map(notice=><li key={notice.id}><HistoryNotice notice={notice} userId={userId}/></li>)}

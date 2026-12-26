@@ -57,10 +57,15 @@ const releaseCandidate={id:'33333333-3333-4333-8333-333333333359',version:'V2.4'
  status:'ready',quiet:false,summary:'Moved Notices & updates to the app footer.',title:'',body:'',image_path:null,image_alt:null,error:null,created_at:'2026-11-28T17:00:00Z',updated_at:'2026-11-28T17:00:00Z'};
 
 async function checkAdminBlocked(page){
- await page.getByRole('heading',{name:'Open HH to use Admin',exact:true}).waitFor();
- assert.equal(await page.locator('input[type="password"]').count(),0);
- assert.equal(await page.getByRole('heading',{name:'Pilot access',exact:true}).count(),0);
- await page.getByRole('link',{name:/Back to HH/}).waitFor();
+ await page.getByRole('heading',{name:'Admin sign in',exact:true}).waitFor();
+ assert.equal(await page.locator('input[type=password]').count(),1);
+ assert.equal(await page.getByRole('navigation',{name:'Admin Dashboard'}).count(),0);
+}
+async function signInAdmin(page,url){
+ await page.goto(url);await checkAdminBlocked(page);
+ await page.getByLabel('Email address').fill(user.email);
+ await page.getByLabel('Password').fill('standalone-fixture');
+ await page.getByRole('button',{name:'Sign in',exact:true}).click();
 }
 
 async function checkMemberContent(page,setSeasons,setNotices){
@@ -136,7 +141,7 @@ async function checkMemberContent(page,setSeasons,setNotices){
  await page.getByRole('button',{name:'Open Settings',exact:true}).click();
  await page.getByRole('button',{name:'Sign out',exact:true}).click();
  await page.getByRole('heading',{name:'Welcome home.',exact:true}).waitFor();
- await page.evaluate(userId=>localStorage.removeItem('hh-test:hh:member-notice-dismissals:'+userId),user.id);
+ await page.evaluate(key=>localStorage.removeItem(key),namespace+'hh:member-notice-dismissals:'+user.id);
  await page.getByLabel('Email address',{exact:true}).fill(user.email);
  await page.getByLabel('Password',{exact:true}).fill('Fixture-password-123');
  const freshContent=page.waitForResponse(response=>response.url().includes('/rpc/hh_member_content')&&response.ok());
@@ -173,7 +178,7 @@ async function checkMemberNoticeImages(page,storageRequests){
   imageNotices.map(item=>({method:'GET',path:`/storage/v1/object/${noticeImageBucket}/${item.image_path}`})));
  await page.reload();
  await page.getByRole('heading',{name:'Today & coming up',exact:true}).waitFor();
- const dismissed=await page.evaluate(userId=>JSON.parse(localStorage.getItem('hh-test:hh:member-notice-dismissals:'+userId)||'[]'),user.id);
+ const dismissed=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)||'[]'),namespace+'hh:member-notice-dismissals:'+user.id);
  assert.deepEqual(dismissed,imageNotices.map(item=>item.id));
  assert.equal(await notice.count()+await update.count(),0,'Dismissed image notices do not reopen');
 }
@@ -295,7 +300,7 @@ async function checkAdminPaletteSchedule(page,paletteWrites){
  await nav.waitFor();
  const active=nav.locator('button[aria-current="page"]');
  assert.deepEqual(await nav.getByRole('button').allTextContents(),[
-  'Pilot access','Manage households','Notices & updates','Seasonal palettes','Feedback & ideas','App ratings','Releases',
+  'Releases','Pilot access','Manage households','Notices & updates','Seasonal palettes','Feedback & ideas','App ratings',
  ]);
  assert.equal(await active.innerText(),'Pilot access');
  await nav.getByRole('button',{name:'Seasonal palettes',exact:true}).click();
@@ -368,7 +373,7 @@ async function checkMemberNoticeHistory(page,historyRequests){
  const openHistory=footer.getByRole('button',{name:'Notices & updates',exact:true});
  await openHistory.click();
  const history=page.getByRole('dialog',{name:'Notices & updates',exact:true});
- await history.getByText(`App version on this device ${currentVersion}`,{exact:true}).waitFor();
+ await history.getByText((liveBuild?'HH Family':'HH TEST')+' · Web V1.1 (Build '+currentVersion.slice(1)+')',{exact:true}).waitFor();
  const olderUpdate=history.getByText(title,{exact:true});
  await olderUpdate.click();
  await history.getByRole('img',{name:alt,exact:true}).waitFor();
@@ -504,6 +509,22 @@ async function checkAdminReleases(page,connected,draftWrites,dispatchWrites,stor
  const status=expected=>editor.locator(`.release-status[data-status="${expected}"]`).waitFor();
  await open();
  await status('ready');
+ if(process.env.HH_UI_PREVIEW&&connected){
+  await page.setViewportSize({width:390,height:844});
+  await page.screenshot({path:path.join(process.env.HH_UI_PREVIEW,'Admin.png'),animations:'disabled'});
+ }
+ if(!liveBuild && connected){
+  const chooser=page.getByRole('group',{name:'Release platform'});
+  await chooser.getByRole('button').last().click();
+  const practice=name=>page.getByRole('button',{name,exact:true});
+  await practice('Try release').click();await practice('Cancel').click();
+  await practice('Try release').click();
+  if(process.env.HH_UI_PREVIEW)await page.screenshot({path:path.join(process.env.HH_UI_PREVIEW,'iPhone release.png'),animations:'disabled'});
+  await practice('Confirm practice release').click();
+  await page.getByText('Processing',{exact:true}).first().waitFor();
+  assert.equal(dispatchWrites.length,0);
+  await chooser.getByRole('button').first().click();
+ }
  await records.getByRole('button',{name:/V2\.4 Moved Notices & updates to the app footer/}).waitFor();
  await editor.getByText('What changed', {exact:true}).waitFor();
  await editor.getByText(releaseCandidate.summary, {exact:false}).waitFor();
@@ -539,7 +560,7 @@ async function checkAdminReleases(page,connected,draftWrites,dispatchWrites,stor
  if(connected)assert.equal(storageRequests.filter(({method})=>method==='POST').length,1);
 
  await page.reload();
- await page.getByRole('heading',{name:'Pilot access',exact:true}).waitFor();
+ await page.getByRole('heading',{name:'Releases',exact:true}).waitFor();
  await open();
  await status('ready');
  if(!connected){
@@ -706,8 +727,8 @@ async function run(){
     }
     else if(target.pathname.startsWith('/auth/')){
      if(name==='user')accountChecks++;
-     if(name==='token')tokenRequests++;
-     if(name==='logout'&&['signout','member-content'].includes(state))return route.fulfill({status:204});
+     if(name==='token'){tokenRequests++;return route.fulfill({json:session})}
+     if(name==='logout')return route.fulfill({status:204});
      if(name==='token'&&state==='member-content')return route.fulfill({json:fixtureSession});
      if(state==='admin-mfa'&&name==='challenge')data={id:'fixture-challenge',type:'totp',expires_at:exp};
      else if(state==='admin-mfa'&&name==='verify'){
@@ -718,7 +739,7 @@ async function run(){
      }else data=state==='admin-mfa'?{...user,factors:[{id:factorId,status:'verified',factor_type:'totp'}]}:user;
     }
     else if(target.pathname.includes('/functions/')&&name==='hh-release-dispatch'){
-     assert.ok(releaseScenario,'Only the Releases tab checks dispatch availability');
+     if(!releaseScenario){assert.ok(approved);return route.fulfill({json:{available:false}})}
      assert.equal(req.headers().authorization,'Bearer '+fixtureSession.access_token);
      const request=req.postDataJSON();
      if(request.action==='availability')data={dispatch_ready:state==='admin-releases',target:liveBuild?'LIVE':'TEST'};
@@ -815,7 +836,7 @@ async function run(){
      data={requests:pilotRequests,invitations:pilotInvitations,capacity:{used:pilotInvitations.length,total:14}};
     }
     else if(name==='hh_admin_releases'){
-     assert.ok(releaseScenario,'Only the Releases tab loads candidate records');
+     if(!releaseScenario){assert.ok(approved);return route.fulfill({json:{releases:[],can_release:false}})}
      assert.equal(req.headers().authorization,'Bearer '+fixtureSession.access_token);
      const {action,payload}=req.postDataJSON();
      if(action==='save_draft'){
@@ -900,7 +921,9 @@ async function run(){
      continue;
     }
     await page.getByRole('button',{name:'Open Settings',exact:true}).click();
-    assert.equal(await Promise.race([adminCheck,delay(10000,false,{ref:false})]),true,`Admin status fixture was not reached for ${state}`);
+    await page.getByText('Accessibility',{exact:true}).waitFor();
+    assert.equal(roleChecks,0,'The family app must not look up Admin access');
+    assert.equal(await page.locator('a[href*=admin]').count(),0);
     const link=page.getByRole('link',{name:/Admin Dashboard/});
     if(state==='signout'){
      try{
@@ -920,12 +943,8 @@ async function run(){
      assert.equal(dashboardChecks,0);
     }else{
      if(approved){
-      await link.waitFor();
-      assert.equal(await link.getAttribute('href'),'./admin.html');
-      assert.equal(await link.getAttribute('target'),null,'TEST Admin keeps the current tab’s HH sign-in');
       const priorAccountChecks=accountChecks;
-      await link.click();
-      await page.waitForURL(adminUrl);
+      await signInAdmin(page,adminUrl);
       if(state==='admin-mfa'){
        await page.getByRole('heading',{name:'Verify your sign-in',exact:true}).waitFor();
        assert.equal(dashboardChecks,0);
@@ -937,9 +956,11 @@ async function run(){
        assert.equal(dashboardChecks,0);
        await code.fill('123456');await verify.click();
       }
+      await page.getByRole('heading',{name:'Releases',exact:true}).waitFor();
+      await page.getByRole('button',{name:'Pilot access',exact:true}).click();
       await page.getByRole('heading',{name:'Pilot access',exact:true}).waitFor();
       await page.getByText('Fixture applicant',{exact:true}).waitFor();
-      assert.ok(accountChecks>priorAccountChecks,'Dashboard verifies the shared user with Auth');
+      assert.ok(accountChecks>priorAccountChecks,'Dashboard verifies its own sign-in with Auth');
       assert.ok(dashboardChecks>0);
       assert.equal(await page.locator('input[type="password"]').count(),0);
       assert.equal(context.pages().length,1);
@@ -991,17 +1012,18 @@ async function run(){
       }
      }else{
       assert.equal(await link.count(),0,state);
-      await page.goto(adminUrl);
+      await signInAdmin(page,adminUrl);
+      await page.getByRole('alert').waitFor();
       await checkAdminBlocked(page);
       assert.equal(dashboardChecks,0);
-      await page.getByRole('link',{name:/Back to HH/}).click();
+      await page.goto(url);
       await page.getByRole('heading',{name:'Today & coming up',exact:true}).waitFor();
      }
     }
-    assert.equal(tokenRequests,0);
+    assert.equal(tokenRequests,state==='signout'?0:1);
    }finally{reply();await context.close()}
   }
  }finally{if(browser)await browser.close();server.close()}
 }
 
-run().then(()=>console.log('Admin menu checks passed: '+(process.env.HH_ADMIN_MENU_SCENARIOS||'TEST sign-in reuse, direct-entry denial, late sign-out, notices with optional images, seasonal palettes and rating snooze.'))).catch(error=>{console.error(error);process.exitCode=1});
+run().then(()=>console.log('Admin menu checks passed: '+(process.env.HH_ADMIN_MENU_SCENARIOS||'isolated Admin sign-in, direct-entry denial, late sign-out, notices with optional images, seasonal palettes and rating snooze.'))).catch(error=>{console.error(error);process.exitCode=1});

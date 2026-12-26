@@ -1,3 +1,5 @@
+import {Globe,Smartphone} from 'lucide-react';
+import PhoneRelease from './PhoneRelease';
 import {useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent} from 'react';
 import {testEnvironment} from '../config';
 import NoticeCard, {type NoticeImage} from '../NoticeCard';
@@ -67,6 +69,8 @@ function statusBadge({status, quiet}: Release) {
 }
 
 export default function ReleasePanel({active, getClient}: {active: boolean; getClient: GetAdminClient}) {
+  const [platform,setPlatform]=useState<'web'|'ios'>('web');
+  const [appleStatus,setAppleStatus]=useState(testEnvironment?'Practice only':'Check Apple status');
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [selected, setSelected] = useState('');
   const [connected, setConnected] = useState<boolean>();
@@ -122,6 +126,16 @@ export default function ReleasePanel({active, getClient}: {active: boolean; getC
 
   const release = snapshot?.releases.find((candidate) => candidate.id === selected) ?? snapshot?.releases[0];
   return <div className="release-area">
+    <div className="platforms" role="group" aria-label="Release platform">
+      <button type="button" aria-pressed={platform==='web'} onClick={()=>setPlatform('web')}>
+        <Globe aria-hidden/><span><b>Web app</b><small>{loading?'Checking builds…':release?release.version+' · '+labels[release.status]:error?'Status unavailable':'No builds'}</small></span>
+      </button>
+      <button type="button" aria-pressed={platform==='ios'} onClick={()=>setPlatform('ios')}>
+        <Smartphone aria-hidden/><span><b>iPhone</b><small>{appleStatus}</small></span>
+      </button>
+    </div>
+    <div hidden={platform!=='ios'}><PhoneRelease active={active&&platform==='ios'} getClient={getClient} onStatus={setAppleStatus}/></div>
+    <div hidden={platform!=='web'}>
     {error && <p className="message error" role="alert">{error}</p>}
     <div className="release-layout">
       <section className="panel release-list" aria-labelledby="release-list-heading">
@@ -145,6 +159,7 @@ export default function ReleasePanel({active, getClient}: {active: boolean; getC
       </section>
       {release && snapshot && <ReleaseEditor key={release.id} release={release} getClient={getClient}
         acceptSnapshot={acceptSnapshot} onRefresh={() => refresh(true)} canRelease={snapshot.can_release} connected={connected} refreshing={loading} />}
+    </div>
     </div>
   </div>;
 }
@@ -368,12 +383,13 @@ function ReleaseEditor({release, getClient, acceptSnapshot, onRefresh, canReleas
       {statusBadge(release)}
     </div>
     {release.summary && <p className="release-summary release-description"><strong>What changed</strong> {release.summary}</p>}
+    <details className="release-details"><summary>Build details</summary>
     <dl className="release-proof">
       <div><dt>Commit</dt><dd><code>{release.commit_sha}</code></dd></div>
       <div><dt>Build run</dt><dd>{release.artifact_run_id}</dd></div>
       <div><dt>Artifact SHA-256</dt><dd><code>{release.artifact_sha256}</code></dd></div>
       <div><dt>Updated</dt><dd><time dateTime={release.updated_at}>{dates.format(new Date(release.updated_at))}</time></dd></div>
-    </dl>
+    </dl></details>
     {release.error && <p className="message error" role="status">{release.error}</p>}
     {message && <p className="message release-message" role="status">{message}</p>}
     {error && <p className="message error" ref={errorNote} tabIndex={-1} role="alert">{error}</p>}
