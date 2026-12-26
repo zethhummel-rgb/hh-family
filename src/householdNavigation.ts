@@ -1,6 +1,6 @@
 import {safeStorage} from './loginStorage';
 
-export const householdTabs=['Home','Calendar','Groceries','Reminders','Week','Meals','Notes'] as const;
+export const householdTabs=['Home','Calendar','Groceries','Reminders','Meals','Notes'] as const;
 export type HouseholdTab=typeof householdTabs[number];
 export const calendarViews=['Agenda','3 Day','7 Day','Month'] as const;
 export type CalendarView=typeof calendarViews[number];
@@ -14,7 +14,9 @@ const empty=():HouseholdNavigation=>({version:1,tab:'Home',calendarView:'Agenda'
 export function cleanNavigation(value:unknown):HouseholdNavigation{
  const fallback=empty();
  if(!value||typeof value!=='object'||Array.isArray(value))return fallback;
- const row=value as Partial<HouseholdNavigation>;
+ const old=value as Record<string,unknown>;
+ // Restore a saved Week screen to Calendar without discarding the other saved views.
+ const row=(old.tab==='Week'?{...old,tab:'Calendar',calendarView:'7 Day'}:value) as Partial<HouseholdNavigation>;
  if(row.version!==1||!isHouseholdTab(row.tab))return fallback;
  const calendarView=isCalendarView(row.calendarView)?row.calendarView:'Agenda';
  const grocery=row.grocery;

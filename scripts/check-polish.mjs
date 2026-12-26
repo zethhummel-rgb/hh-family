@@ -4,6 +4,8 @@ const read=f=>fs.readFileSync(new URL('../'+f,import.meta.url),'utf8');const loa
 // family updates, Today's agenda, then supporting cards.
 const homeMarkup=read('src/Household.tsx');
 assert.ok(!homeMarkup.includes('<WeekPreview'), 'Home no longer shows the rolling week tile');
+assert.ok(!homeMarkup.includes('<WeekOverview')&&!read('src/MoreMenu.tsx').includes('more-Week'),'The old Week overview is retired');
+assert.ok(!read('src/tutorialGuides.ts').includes("more('Week')")&&read('src/tutorialGuides.ts').includes('view-7 Day'),'Week instructions use the calendar');
 const homeOrder=['className="home-encouragement"','<HomeCountdowns householdId','<ActivityBanner state={activity}','<section className="card today-card home-today-card"','className="dashboard"','<section className="card grocery-card"'];
 let homeIndex=-1;for(const section of homeOrder){const position=homeMarkup.indexOf(section,homeIndex+1);assert.ok(position>homeIndex,`Home dashboard order changed near ${section}`);homeIndex=position;}
 assert.ok(read('src/polish.css').includes('.home-page .page-heading{'),'The requested compact Home heading must be applied');

@@ -134,10 +134,12 @@ let managedHomes=[
   await page.setViewportSize({width:390,height:844});
   await page.evaluate(()=>window.scrollTo(0,0));
   await shot('Home');
+  await nav('More');await page.locator('.more-menu-dialog').waitFor();
+  assert.equal(await page.locator('[data-tour=more-Week]').count(),0);await shot('More');await button('Close More menu').click();
   assert.equal(await page.getByText(/next 7 days/i).count(),0);
   await button('Open Settings').click();
   await page.locator('.settings-version').scrollIntoViewIfNeeded();
-  assert.match(await page.locator('.settings-version').innerText(),/Web V1\.1 \(Build 4\.5\)/);
+  assert.match(await page.locator('.settings-version').innerText(),/Web V1\.1 \(Build 4\.6\)/);
   await shot('Settings');
   await page.getByText('Accessibility',{exact:true}).click();
   const sample=page.locator('.reading-example span');

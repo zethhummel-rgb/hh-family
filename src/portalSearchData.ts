@@ -2,8 +2,8 @@ import {supabase} from './supabase';
 import type {ActivityKind} from './householdActivityData';
 import type {ReminderItem} from './taskReminders';
 
-export type SearchPage='Home'|'Calendar'|'Groceries'|'Reminders'|'Meals'|'Notes'|'Household'|'Week'|'Settings';
-export const searchPages:Record<SearchPage,string>={Home:'Home',Calendar:'Calendar',Groceries:'Groceries',Reminders:'To Do & Reminders',Meals:'Meal planner',Notes:'Family notes',Household:'Household',Week:'Week ahead',Settings:'Settings & help'};
+export type SearchPage='Home'|'Calendar'|'Groceries'|'Reminders'|'Meals'|'Notes'|'Household'|'Settings';
+export const searchPages:Record<SearchPage,string>={Home:'Home',Calendar:'Calendar',Groceries:'Groceries',Reminders:'To Do & Reminders',Meals:'Meal planner',Notes:'Family notes',Household:'Household',Settings:'Settings & help'};
 export type PortalResult={id:string;kind:ActivityKind|'member'|'page';page:SearchPage;title:string;detail:string;text:string;peopleIds?:string[]};
 type Row=Record<string,unknown>;
 type Source={table:string;fields:string;page:SearchPage;kind:PortalResult['kind'];key?:string};
