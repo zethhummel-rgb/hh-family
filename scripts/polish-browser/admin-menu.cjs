@@ -513,6 +513,18 @@ async function checkAdminReleases(page,connected,draftWrites,dispatchWrites,stor
   await page.setViewportSize({width:390,height:844});
   await page.screenshot({path:path.join(process.env.HH_UI_PREVIEW,'Admin.png'),animations:'disabled'});
  }
+ if(liveBuild && connected){
+  const chooser=page.getByRole('group',{name:'Release platform'});
+  await chooser.getByRole('button').last().click();
+  await page.getByText('V1.0 · Build 7',{exact:true}).first().waitFor();
+  await page.getByText('V1.1 · Build 8',{exact:true}).first().waitFor();
+  await page.getByText('Testing · Internal only',{exact:true}).waitFor();
+  if(process.env.HH_UI_PREVIEW)await page.screenshot({path:path.join(process.env.HH_UI_PREVIEW,'iPhone status.png'),animations:'disabled'});
+  await page.getByText(/View only\. Publishing/).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Release on the App Store'}).count(),0);
+  assert.equal(dispatchWrites.length,0);
+  await chooser.getByRole('button').first().click();
+ }
  if(!liveBuild && connected){
   const chooser=page.getByRole('group',{name:'Release platform'});
   await chooser.getByRole('button').last().click();
@@ -737,6 +749,12 @@ async function run(){
       mfaVerified=true;
       data=verifiedSession;
      }else data=state==='admin-mfa'?{...user,factors:[{id:factorId,status:'verified',factor_type:'totp'}]}:user;
+    }
+    else if(target.pathname.includes('/functions/')&&name==='hh-apple-release'){
+     assert.equal(liveBuild,true);
+     assert.equal(state,'admin-releases');
+     assert.equal(req.postDataJSON().action,'status');
+     data={versions:[{id:'22222222-2222-4222-8222-222222222228',version:'1.0',build:'7',state:'READY_FOR_DISTRIBUTION',manual:false}],canPublish:false,testFlight:{version:'1.1',build:'8',internalOnly:true,state:'IN_BETA_TESTING'}};
     }
     else if(target.pathname.includes('/functions/')&&name==='hh-release-dispatch'){
      if(!releaseScenario){assert.ok(approved);return route.fulfill({json:{available:false}})}

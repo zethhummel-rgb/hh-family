@@ -7,7 +7,7 @@ const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 type Settings = {
   project: string; operator: string; enabled:boolean;
   authenticate: (jwt:string)=>Promise<string|null>;
-  token: (scope:string)=>Promise<string>;
+  access: ()=>Promise<{canPublish:boolean; token:(scope:string)=>Promise<string>}>;
   send: typeof fetch;
 };
 type Resource = {id:string;type:string;attributes:Record<string,string>;relationships?:{build?:{data?:{type:string;id:string}|null}}};
@@ -34,10 +34,12 @@ export function appleReleaseHandler(cfg: Settings) {
       const release=body?.action==='release';
       if(!release&&body?.action!=='status')return fail(400);
       if(release&&(!uuid.test(body.id)||typeof body.version!=='string'||typeof body.build!=='string'||!body.build))return fail(400);
+      const access=await cfg.access();
+      if(release&&!access.canPublish)return fail(403);
       const read='apps/'+app+'/appStoreVersions';
       const url=new URL(read,endpoint);
       url.search=new URLSearchParams({'filter[platform]':'IOS',include:'build','fields[builds]':'version',limit:'50'}).toString();
-      const auth=async(scope:string)=>({Authorization:'Bearer '+await cfg.token(scope),'Content-Type':'application/json'});
+      const auth=async(scope:string)=>({Authorization:'Bearer '+await access.token(scope),'Content-Type':'application/json'});
       const res=await cfg.send(url,{headers:await auth('GET /v1/'+read+'?filter[platform]=IOS&include=build&fields[builds]=version'),redirect:'error',signal:AbortSignal.timeout(12000)});
       if(!res.ok)return fail(502);
       const json=await res.json() as {data:Resource[];included?:Resource[]};
@@ -47,7 +49,29 @@ export function appleReleaseHandler(cfg: Settings) {
         return {id:v.id, version:v.attributes.versionString, state:v.attributes.appVersionState||v.attributes.appStoreState,
           manual:v.attributes.releaseType==='MANUAL',build:link?.type==='builds'?builds.get(link.id)||null:null};
       });
-      if(!release)return Response.json({versions},{headers});
+      if(!release){
+        // TestFlight is informational only. A build must belong to an approved App Store version to publish.
+        let testFlight=null;
+        try {
+          const lookup=new URL('builds',endpoint);
+          lookup.search=new URLSearchParams({'filter[app]':app,include:'preReleaseVersion,buildBetaDetail',sort:'-uploadedDate',limit:'1'}).toString();
+          const latest=await cfg.send(lookup,{headers:await auth('GET /v1/builds?filter[app]=6851118099&include=preReleaseVersion,buildBetaDetail&sort=-uploadedDate'),redirect:'error',signal:AbortSignal.timeout(4500)});
+          if(latest.ok){
+            const beta=await latest.json();
+            const build=beta?.data?.[0];
+            const match=(relation:string,type:string)=>beta.included?.find((v:Resource)=>v.type===type&&v.id===build?.relationships?.[relation]?.data?.id)?.attributes;
+            const releaseVersion=match('preReleaseVersion','preReleaseVersions')?.version;
+            const detail=match('buildBetaDetail','buildBetaDetails');
+            if(build?.type==='builds' && releaseVersion && build.attributes?.version){
+              testFlight={version:releaseVersion,build:build.attributes.version,
+                internalOnly:build.attributes.buildAudienceType==='INTERNAL_ONLY',
+                state:build.attributes.expired?'EXPIRED':build.attributes.processingState==='VALID'?
+                  detail?.internalBuildState||'VALID':build.attributes.processingState};
+            }
+          }
+        } catch { /* The separate App Store status remains usable if TestFlight is unavailable. */ }
+        return Response.json({versions,canPublish:access.canPublish,testFlight},{headers});
+      }
       // Re-read status, release type, version and build at confirmation, even if the client is stale.
       const target=versions.find(v=>v.id===body.id&&v.manual&&v.state==='PENDING_DEVELOPER_RELEASE'
         &&v.version===body.version&&v.build===body.build);
@@ -58,7 +82,7 @@ export function appleReleaseHandler(cfg: Settings) {
         body:JSON.stringify({data:{type:post,relationships:{appStoreVersion:{data:{type:'appStoreVersions',id:target.id}}}}})});
       if(!accepted.ok)return fail(502);
       target.state='PROCESSING_FOR_DISTRIBUTION';
-      return Response.json({versions,submitted:true},{headers});
+      return Response.json({versions,submitted:true,canPublish:true},{headers});
     }catch(e){return fail(e instanceof SyntaxError?400:502)}
   };
 }

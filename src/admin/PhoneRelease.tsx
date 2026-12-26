@@ -5,9 +5,11 @@ import {productVersion, iphoneBuild} from '../versionLabel';
 import type {GetAdminClient} from './api';
 
 type AppleVersion = {id:string; version:string; build:string|null; state:string; manual:boolean};
-type Result = {versions:AppleVersion[]; submitted?:boolean};
+type TestBuild = {version:string;build:string;internalOnly:boolean;state:string};
+type Result = {versions:AppleVersion[]; testFlight?:TestBuild|null; submitted?:boolean; canPublish?:boolean};
 const sample:AppleVersion = {id:'example',version:productVersion,build:String(iphoneBuild),state:'PENDING_DEVELOPER_RELEASE',manual:true};
 const stateLabels: Record<string,string> = {
+  IN_BETA_TESTING:'Testing',READY_FOR_BETA_TESTING:'Ready for testing',VALID:'Processed',EXPIRED:'Expired',PROCESSING:'Processing',
   PENDING_DEVELOPER_RELEASE:'Approved · Waiting for you',
   WAITING_FOR_REVIEW:'Waiting for Apple review', IN_REVIEW:'In review',
   READY_FOR_SALE:'Available', READY_FOR_DISTRIBUTION:'Available',
@@ -21,6 +23,8 @@ export function appleStatusLabel(state:string) {
 
 export default function PhoneRelease({active,getClient,onStatus}:{active:boolean;getClient:GetAdminClient;onStatus:(s:string)=>void}){
   const [versions,setVersions]=useState<AppleVersion[]>([]);
+  const [testFlight,setTestFlight]=useState<TestBuild|null>(null);
+  const [canPublish,setCanPublish]=useState(false);
   const [working,setWorking]=useState(false);
   const [error,setError]=useState('');
   const [confirm,setConfirm]=useState<AppleVersion>();
@@ -52,6 +56,8 @@ export default function PhoneRelease({active,getClient,onStatus}:{active:boolean
         setReceipt(testEnvironment?'Rehearsal complete. Nothing was sent to Apple.':
           'Apple accepted the release request for V'+candidate.version+'. Refresh to check availability.');
       }
+      if(!candidate)setTestFlight(result.testFlight??null);
+      setCanPublish(testEnvironment||result.canPublish===true);
       setVersions(result.versions);
       onStatus(testEnvironment?'Practice only':result.versions.length?'V'+result.versions[0].version+' · '+appleStatusLabel(result.versions[0].state):'No versions');
     } catch {
@@ -63,17 +69,27 @@ export default function PhoneRelease({active,getClient,onStatus}:{active:boolean
   useEffect(()=>{if(active)void check();else setConfirm(undefined)},[active]);
   useEffect(()=>{if(confirm)heading.current?.focus()},[confirm]);
   return <section className="panel phone-release" aria-label="iPhone release">
-    <div className="record-nav"><h2>{testEnvironment?'Practice an iPhone release':'App Store versions'}</h2>
+    <div className="record-nav"><h2>{testEnvironment?'Practice an iPhone release':'iPhone releases'}</h2>
       <button type="button" disabled={working} onClick={()=>void check()}><RefreshCw size={15} aria-hidden/> Refresh</button></div>
     <p>{testEnvironment?'This sample shows an approved build. No Apple account or real releases are connected to TEST.':
-      'After testing in TestFlight, submit the update to Apple with manual release selected. Once Apple approves it, you can release it here.'}</p>
+      'Choose manual release when submitting a build for App Review. Apple must approve it before you can publish. Internal-only TestFlight builds stay private.'}</p>
     {working&&<p role="status">Checking with Apple…</p>}
     {error&&<p role="alert" className="message error">{error}</p>}
+    {!testEnvironment&&!working&&!error&&<>
+      <h3>Latest TestFlight build</h3>
+      {testFlight?<div className="apple-row">
+        <div><b>V{testFlight.version} · Build {testFlight.build}</b>
+        <small>{appleStatusLabel(testFlight.state)}{testFlight.internalOnly?' · Internal only':''}</small></div>
+        <a href="https://appstoreconnect.apple.com/apps/6851118099/testflight/ios" target="_blank" rel="noopener noreferrer">TestFlight <ArrowUpRight size={16} aria-hidden/></a>
+      </div>:<p>TestFlight status unavailable.</p>}
+      <h3>App Store</h3>
+    </>}
+    {!testEnvironment&&!working&&!error&&!canPublish&&<p role="status">View only. Publishing from HH Admin needs Apple’s App Manager access. You can still release approved updates in App Store Connect.</p>}
     {receipt&&<p role="status" className="message">{receipt}</p>}
     {!error&&!working&&!versions.length&&<p>No iPhone versions found.</p>}
     {versions.map(v=><div className="apple-row" key={v.id}>
       <div><b>V{v.version}{v.build?' · Build '+v.build:''}</b><small>{appleStatusLabel(v.state)}</small></div>
-      {v.state==='PENDING_DEVELOPER_RELEASE' && v.manual && v.build && !accepted.current.has(v.id)&&
+      {canPublish && v.state==='PENDING_DEVELOPER_RELEASE' && v.manual && v.build && !accepted.current.has(v.id)&&
         <button type="button" className="primary" disabled={working||!!confirm} onClick={()=>setConfirm(v)}>{testEnvironment?'Try release':'Release on the App Store'}</button>}
     </div>)}
     {confirm&&<section className="apple-confirm" aria-labelledby="apple-confirm-title">

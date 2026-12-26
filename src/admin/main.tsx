@@ -14,7 +14,7 @@ import Inbox from './Inbox';
 import './styles.css';
 import './dashboard.css';
 
-const logo = new URL('./icons/hh-192.png', familyAppUrl).href;
+const logo = new URL('./icons/admin-v2-192.png', familyAppUrl).href;
 const ReleasePanel = lazy(() => import('./ReleasePanel'));
 const AdminHouseholds = lazy(() => import('../AdminHouseholds'));
 type Gate = 'loading' | 'sign-in' | 'verify' | 'ready';
