@@ -513,7 +513,41 @@ async function checkAdminReleases(page,connected,draftWrites,dispatchWrites,stor
   await page.setViewportSize({width:390,height:844});
   await page.screenshot({path:path.join(process.env.HH_UI_PREVIEW,'Admin.png'),animations:'disabled'});
  }
- if(liveBuild && connected){
+ if(liveBuild && connected && process.env.HH_IPHONE_FIXTURE){
+  const chooser=page.getByRole('group',{name:'Release platform'});
+  await chooser.getByRole('button').last().click();
+  const phone=page.getByRole('region',{name:'iPhone release'});
+  const action=name=>phone.getByRole('button',{name,exact:true});
+  await phone.getByText('Waiting for Apple review',{exact:true}).first().waitFor();
+  assert.equal(await action('Quiet release').isEnabled(),false);
+  const legacy=process.env.HH_IPHONE_FIXTURE==='legacy';
+  if(!legacy){
+   await phone.locator('input[type=file]').setInputFiles({name:'update.png',mimeType:'image/png',buffer:noticePng});
+   await phone.getByLabel('Image description',{exact:true}).fill(imageAlt);
+   await phone.getByLabel('Title (optional)').fill('Easier to read');
+   await action('Save draft').click();
+   await phone.getByText('Draft saved',{exact:true}).first().waitFor();
+   assert.equal(await action('Release with announcement').isEnabled(),false);
+  }else assert.equal(await action('Release with announcement').count(),0);
+  await action('Refresh').click();
+  await phone.getByText('Approved · Waiting for you',{exact:true}).first().waitFor();
+  if(!legacy){
+   await action('Preview').click();
+   await phone.getByAltText(imageAlt).waitFor();
+   await phone.getByText('V1.2 · Easier to read',{exact:true}).waitFor();
+  }
+  if(process.env.HH_UI_PREVIEW)await page.screenshot({path:path.join(process.env.HH_UI_PREVIEW,'iPhone '+process.env.HH_IPHONE_FIXTURE+'.png'),fullPage:true,animations:'disabled'});
+  await action('Quiet release').click();await action('Cancel').click();
+  await action(legacy?'Quiet release':'Release with announcement').click();
+  await action(legacy?'Confirm quiet release':'Confirm App Store release').click();
+  await phone.getByText('Processing',{exact:true}).first().waitFor();
+  await action('Refresh').click();
+  await phone.getByText(legacy?'Released quietly':'Update posted',{exact:true}).first().waitFor();
+  assert.equal(await action('Quiet release').count(),0);
+  assert.equal(dispatchWrites.length,0);
+  storageRequests.length=0;
+  await chooser.getByRole('button').first().click();
+ }else if(liveBuild && connected){
   const chooser=page.getByRole('group',{name:'Release platform'});
   await chooser.getByRole('button').last().click();
   await page.getByText('V1.0 · Build 7',{exact:true}).first().waitFor();
@@ -528,12 +562,33 @@ async function checkAdminReleases(page,connected,draftWrites,dispatchWrites,stor
  if(!liveBuild && connected){
   const chooser=page.getByRole('group',{name:'Release platform'});
   await chooser.getByRole('button').last().click();
-  const practice=name=>page.getByRole('button',{name,exact:true});
-  await practice('Try release').click();await practice('Cancel').click();
-  await practice('Try release').click();
-  if(process.env.HH_UI_PREVIEW)await page.screenshot({path:path.join(process.env.HH_UI_PREVIEW,'iPhone release.png'),animations:'disabled'});
+  const phone=page.getByRole('region',{name:'iPhone release'});
+  const practice=name=>phone.getByRole('button',{name,exact:true});
+  await practice('Quiet release').click();await practice('Cancel').click();
+  assert.equal(await practice('Release with announcement').isEnabled(),false);
+  await phone.locator('input[type=file]').setInputFiles({name:'sample.png',mimeType:'image/png',buffer:noticePng});
+  await phone.getByLabel('Image description',{exact:true}).fill(imageAlt);
+  await phone.getByAltText(imageAlt).waitFor();
+  await practice('Save draft').click();
+  await phone.getByText('Draft saved',{exact:true}).waitFor();
+  await practice('Preview').click();
+  await phone.getByAltText(imageAlt).waitFor();
+  await practice('Release with announcement').click();
+  await practice('Cancel').click();
+  await practice('Release with announcement').click();
+  assert.equal(await phone.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+  if(process.env.HH_UI_PREVIEW)await page.screenshot({path:path.join(process.env.HH_UI_PREVIEW,'iPhone release.png'),animations:'disabled',fullPage:true});
   await practice('Confirm practice release').click();
-  await page.getByText('Processing',{exact:true}).first().waitFor();
+  await phone.getByText('Processing',{exact:true}).first().waitFor();
+  await practice('Refresh').click();
+  await phone.getByText('Update posted',{exact:true}).first().waitFor();
+  await phone.getByAltText(imageAlt).waitFor();
+  await practice('Reset practice').click();
+  await practice('Quiet release').click();
+  await practice('Confirm practice release').click();
+  await practice('Refresh').click();
+  await phone.getByText('Released quietly',{exact:true}).first().waitFor();
+  assert.equal(await phone.locator('img').count(),0);
   assert.equal(dispatchWrites.length,0);
   await chooser.getByRole('button').first().click();
  }
@@ -708,6 +763,7 @@ async function run(){
    const draftWrites=[];
    const dispatchWrites=[];
    let releaseRecord={...releaseCandidate};
+   let appleFixtureRecord,appleReads=0;
    let announcementRetries=0;
    let ratingPromptEnabled=false;
    const {promise:queuedRatingNotice,resolve:ratingNoticeRefreshed}=Promise.withResolvers();
@@ -720,6 +776,9 @@ async function run(){
     if(target.pathname.startsWith('/storage/v1/')){
      const method=req.method();
      assert.equal(req.headers().authorization,'Bearer '+fixtureSession.access_token);
+     if(process.env.HH_IPHONE_FIXTURE&&method==='GET'&&appleFixtureRecord?.fields.image_path&&target.pathname.endsWith(appleFixtureRecord.fields.image_path)){
+      return route.fulfill({body:noticePng,headers:{'Content-Type':'image/png'}});
+     }
      storageRequests.push({method,path:target.pathname});
      if(method==='GET'&&state==='member-images'){
       if(target.pathname.endsWith(imageNotices[0].image_path))return route.fulfill({body:noticePng,headers:{'Content-Type':'image/png'}});
@@ -753,6 +812,31 @@ async function run(){
     else if(target.pathname.includes('/functions/')&&name==='hh-apple-release'){
      assert.equal(liveBuild,true);
      assert.equal(state,'admin-releases');
+     if(process.env.HH_IPHONE_FIXTURE){
+      const data=req.postDataJSON(),legacy=process.env.HH_IPHONE_FIXTURE==='legacy';
+      const apple={id:home,version:legacy?'1.1':'1.2',build:legacy?'9':'10',manual:true};
+      const stamp=new Date().toISOString();
+      if(data.action==='status'){
+       appleReads++;
+       const done=appleFixtureRecord?.stage==='sent';
+       if(done)appleFixtureRecord={...appleFixtureRecord,stage:'available',available_at:stamp};
+       return route.fulfill({json:{canPublish:true,versions:[{...apple,state:done?'READY_FOR_DISTRIBUTION':appleReads===1?'WAITING_FOR_REVIEW':'PENDING_DEVELOPER_RELEASE'}],
+        records:appleFixtureRecord?[appleFixtureRecord]:[]}});
+      }
+      assert.equal(data.id,apple.id);assert.equal(data.version,apple.version);assert.equal(data.build,apple.build);
+      assert.equal(data.revision,appleFixtureRecord?.revision??null);
+      if(data.action==='save'){
+       assert.equal(legacy,false);assert.ok(data.fields.image_path);assert.equal(appleReads,1);
+       appleFixtureRecord={...apple,apple_id:apple.id,revision:user.id,notice_id:data.fields.image_path.split('/')[0],updated_at:stamp,
+        stage:'draft',fields:data.fields,quiet:null};
+       return route.fulfill({json:{record:appleFixtureRecord}});
+      }
+      assert.equal(appleReads,2);assert.equal(data.action,'release');assert.equal(data.quiet,legacy);
+      assert.equal(appleFixtureRecord?.stage,legacy?undefined:'draft');
+      appleFixtureRecord={fields:{title:'',body:'',image_path:null,image_alt:null},...appleFixtureRecord,...apple,apple_id:apple.id,
+       revision:home,updated_at:stamp,stage:'sent',quiet:data.quiet};
+      return route.fulfill({json:{record:appleFixtureRecord,submitted:true}});
+     }
      assert.equal(req.postDataJSON().action,'status');
      data={versions:[{id:'22222222-2222-4222-8222-222222222228',version:'1.0',build:'7',state:'READY_FOR_DISTRIBUTION',manual:false}],canPublish:false,testFlight:{version:'1.1',build:'8',internalOnly:true,state:'IN_BETA_TESTING'}};
     }

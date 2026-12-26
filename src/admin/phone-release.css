@@ -1,0 +1,31 @@
+.phone-release .phone-heading {display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap}
+.phone-release .phone-heading h2 {margin:0}
+.phone-release .phone-history h2 {font-size:1.35rem}
+.phone-history .record-nav {flex-wrap:wrap}
+.phone-history .phone-versions {display:grid;gap:.55rem;margin:1.1rem 0}
+.phone-history .phone-versions button {display:grid;justify-items:start;justify-content:stretch;text-align:left;gap:.22rem;width:100%;border:1px solid var(--line);padding:.8rem;border-radius:.65rem}
+.phone-history .phone-versions button[aria-pressed=true] {background:#e7f0e6;border-color:#94b39c}
+.phone-history .phone-versions button span,.phone-beta small,.phone-editor small {font-size:.86rem;font-weight:400;line-height:1.45;color:var(--muted)}
+.phone-history .phone-versions .release-status {margin-top:.2rem}
+.phone-beta {border-block:1px solid var(--line);margin-bottom:.45rem;padding-block:1rem .3rem;display:grid;gap:.2rem}
+.phone-beta h3 {font-size:.95rem;margin:0 0 .2rem}
+.phone-art-actions {display:flex;flex-wrap:wrap;gap:.55rem;align-items:center}
+.phone-art-actions [hidden] {display:none}
+.phone-release .phone-editor .release-fields {padding-top:.75rem;gap:.85rem}
+.phone-release .release-fields legend {border-top:1px solid var(--line);width:100%;padding-top:1rem}
+.phone-release .practice-hint {font-size:.9rem;padding:.75rem .9rem;border-radius:.65rem;background:#f7f0df;color:#604d24}
+.phone-editor h3 {font-size:1.05rem;margin:1.1rem 0 .5rem}
+.phone-editor .release-controls small {display:block;margin:.55rem 0}
+.phone-editor .release-confirmation h3 {margin-top:0}
+.phone-editor .message.error {color:#7b331c}
+.phone-editor .member-notice-preview {max-height:none;overflow-wrap:anywhere}
+.phone-editor .member-notice-preview img {max-width:100%;height:auto}
+@media (min-width:761px){.phone-release .phone-history {position:sticky;top:1rem;align-self:start}}
+@media (max-width:760px){
+ .phone-history .phone-versions {display:flex;overflow-x:auto;scroll-snap-type:x proximity;padding:.25rem .18rem;scrollbar-width:thin}
+ .phone-history .phone-versions button {min-width:min(12rem,86%);scroll-snap-align:start}
+ .phone-beta {display:flex;align-items:center;flex-wrap:wrap;gap:.2rem .65rem;padding-top:.6rem}
+ .phone-beta h3 {width:100%}
+ .phone-release .phone-editor button {min-height:46px}
+ .phone-release .phone-editor .release-controls button {flex:auto;justify-content:center}
+}

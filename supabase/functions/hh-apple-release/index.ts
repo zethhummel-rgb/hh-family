@@ -44,4 +44,11 @@ Deno.serve(appleReleaseHandler({
     return user.id;
   },
   access:loadAccess,
+  async worker(op,payload) {
+    if(project!==live || !service)throw Error('Wrong target');
+    const backend=createClient(project,service,{auth});
+    const {data,error}=await backend.rpc('hh_iphone_worker',{op,payload});
+    if(error)throw Error('iPhone release record unavailable');
+    return data;
+  },
 }));

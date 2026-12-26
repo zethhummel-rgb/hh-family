@@ -62,6 +62,9 @@ try{
  await assert.rejects(account('snapshot'),/Verify your second factor/);
  await as('operator','aal2');
  assert.deepEqual(await account('snapshot'),{can_release:true,releases:[]});
+ await db.exec('begin');
+ await (await import('./check-iphone-releases.mjs')).checkPhoneReleases({db,as,service,value,uid,people,setOperation,memberContent,notices,read});
+ await db.exec('rollback');
  await assert.rejects(account('queue',{release_id:first.id}),/Unsupported release action/);
  await assert.rejects(worker('queue',{release_id:first.id,actor_id:people.operator}),/permission denied/);
  await assert.rejects(db.query('select * from private.hh_app_releases'),/permission denied/);
