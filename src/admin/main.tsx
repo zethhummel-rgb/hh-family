@@ -5,7 +5,7 @@ import {testEnvironment} from '../config';
 import {appReleaseVersion} from '../releaseVersion';
 import {productVersion} from '../versionLabel';
 import {
-  createPilotInvitation, familyAppUrl, getAdminStatus, getDashboard,
+  beginAdminLogin, cancelPendingAdminLogin, createPilotInvitation, familyAppUrl, getAdminStatus, getDashboard, rememberVerifiedAdmin, storageKey,
   nudgePilotInvitation, pilotInvitationUrl, sendPilotInvitation, standaloneAdminClient,
   type AdminClient, type DashboardSnapshot, type GetAdminClient, type PilotInvitation, type PilotRemoval,
 } from './api';
@@ -17,7 +17,7 @@ import './dashboard.css';
 const logo = new URL('./icons/admin-v2-192.png', familyAppUrl).href;
 const ReleasePanel = lazy(() => import('./ReleasePanel'));
 const AdminHouseholds = lazy(() => import('../AdminHouseholds'));
-type Gate = 'loading' | 'sign-in' | 'verify' | 'ready';
+type Gate = 'loading' | 'sign-in' | 'verify' | 'ready' | 'retry';
 type Factor = {id: string; type: 'totp' | 'phone'; qr?: string; secret?: string};
 type Receipt = {email: string; token: string; delivery: 'sending' | 'sent' | 'unconfirmed' | 'preview'};
 
@@ -25,42 +25,63 @@ function StandaloneAdmin() {
   const adminClient = standaloneAdminClient();
   const [gate, setGate] = useState<Gate>('loading');
   const [notice, setNotice] = useState('');
+  const revision = useRef(0);
 
   async function openSession() {
-    const identity = await adminClient.auth.getUser();
-    if (identity.error || !identity.data.user?.email_confirmed_at) throw Error('Verify your sign-in and try again.');
-    const status = await getAdminStatus(adminClient);
-    if (!status.is_admin) {
-      await adminClient.auth.signOut({scope: 'local'});
-      setGate('sign-in');
-      setNotice('This account does not have HH Admin access.');
-      return;
+    const check = ++revision.current;
+    try {
+      const {data, error} = await adminClient.auth.getSession();
+      if (check !== revision.current) return;
+      if (error && !['refresh_token_not_found', 'refresh_token_already_used', 'session_expired'].includes(error.code || '')) throw error;
+      if (!data.session) { setGate('sign-in'); return; }
+      const identity = await adminClient.auth.getUser();
+      if (check !== revision.current) return;
+      const user = identity.data.user;
+      if (identity.error && [401, 403].includes(identity.error.status ?? 0)) {
+        await signOut();
+        return;
+      }
+      if (identity.error || !user?.email_confirmed_at || user.id !== data.session.user.id) throw Error();
+      const status = await getAdminStatus(adminClient);
+      if (check !== revision.current) return;
+      if (!status.is_admin) {
+        await adminClient.auth.signOut({scope: 'local'});
+        setGate('sign-in');
+        setNotice('This account does not have HH Admin access.');
+        return;
+      }
+      if (!status.requires_mfa) rememberVerifiedAdmin(user.id);
+      setGate(status.requires_mfa ? 'verify' : 'ready');
+    } catch {
+      if (check === revision.current) setGate('retry');
     }
-    setGate(status.requires_mfa ? 'verify' : 'ready');
   }
 
   useEffect(() => {
     const {data: {subscription}} = adminClient.auth.onAuthStateChange((event) => {
-      if (event === 'SIGNED_OUT') setGate('sign-in');
+      if (event === 'SIGNED_OUT') { ++revision.current; setGate('sign-in'); }
     });
-    async function restoreSession() {
-      try {
-        const {data, error} = await adminClient.auth.getSession();
-        if (error) throw error;
-        if (data.session) await openSession();
-        else setGate('sign-in');
-      } catch {
-        setNotice('Admin access could not be checked. Sign in again to retry.');
-        setGate('sign-in');
-      }
-    }
-    const visible = () => { if (!document.hidden) void restoreSession(); };
+    const visible = () => { if (!document.hidden) void openSession(); };
+    const changed = (event: StorageEvent) => {
+      if (event.key === storageKey || event.key === null) visible();
+    };
     document.addEventListener('visibilitychange',visible);
-    void restoreSession();
-    return () => {subscription.unsubscribe();document.removeEventListener('visibilitychange',visible);};
+    window.addEventListener('pageshow', visible);
+    window.addEventListener('online', visible);
+    window.addEventListener('storage', changed);
+    void openSession();
+    return () => {
+      ++revision.current;
+      subscription.unsubscribe();
+      document.removeEventListener('visibilitychange',visible);
+      window.removeEventListener('pageshow', visible);
+      window.removeEventListener('online', visible);
+      window.removeEventListener('storage', changed);
+    };
   }, []);
 
   async function signOut() {
+    ++revision.current;
     const {error} = await adminClient.auth.signOut({scope: 'local'});
     if (error) throw Error('Sign-out could not be completed. Try again.');
     setNotice('');
@@ -72,6 +93,12 @@ function StandaloneAdmin() {
     {gate === 'verify' && <VerifyAdmin client={adminClient} onVerified={openSession} signOut={signOut} />}
     {gate === 'sign-in' && <SignIn client={adminClient} onSignedIn={openSession} notice={notice} clearNotice={() => setNotice('')} />}
     {gate === 'loading' && <CheckingAccess />}
+    {gate === 'retry' && <AuthCard title="Let’s reconnect">
+      <p role="alert">We couldn’t verify your Admin access. Check your connection and try again.</p>
+      <button className="primary" onClick={() => {setGate('loading'); void openSession();}}>Try again</button>
+      <button className="text-button sign-out-link" onClick={() => void signOut().catch(() => setNotice('Sign-out failed. Please reconnect and try again.'))}>Sign out</button>
+      {notice && <p className="message error" role="alert">{notice}</p>}
+    </AuthCard>}
   </>;
 }
 
@@ -107,6 +134,7 @@ function SignIn({client, onSignedIn, notice, clearNotice}: {client: AdminClient;
     setBusy(true);
     const form = new FormData(event.currentTarget);
     try {
+      beginAdminLogin(form.has('remember'));
       const {error} = await client.auth.signInWithPassword({
         email: String(form.get('email')).trim().toLowerCase(),
         password: String(form.get('password')),
@@ -114,6 +142,7 @@ function SignIn({client, onSignedIn, notice, clearNotice}: {client: AdminClient;
       if (error) throw Error('Could not sign in. Check your email and password.');
       await onSignedIn();
     } catch (error) {
+      cancelPendingAdminLogin();
       setError(error instanceof Error ? error.message : 'Sign-in could not be completed.');
     } finally {
       setBusy(false);
@@ -124,6 +153,12 @@ function SignIn({client, onSignedIn, notice, clearNotice}: {client: AdminClient;
     <form onSubmit={submit}>
       <label>Email address<input name="email" type="email" autoComplete="username" autoCapitalize="none" required /></label>
       <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
+      <div>
+        <label className="remember-admin"><input type="checkbox" name="remember" aria-describedby="remember-info"
+          defaultChecked={window.matchMedia('(display-mode: standalone)').matches || !!(navigator as Navigator & {standalone?:boolean}).standalone} />
+          Stay signed in on this device</label>
+        <small id="remember-info">Use only on your own device. Sign out to forget this login.</small>
+      </div>
       {(error || notice) && <p className="message error" role="alert">{error || notice}</p>}
       <button className="primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
     </form>

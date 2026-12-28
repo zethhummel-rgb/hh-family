@@ -61,8 +61,10 @@ async function checkAdminBlocked(page){
  assert.equal(await page.locator('input[type=password]').count(),1);
  assert.equal(await page.getByRole('navigation',{name:'Admin Dashboard'}).count(),0);
 }
-async function signInAdmin(page,url){
+async function signInAdmin(page,url,remember=false){
  await page.goto(url);await checkAdminBlocked(page);
+ const keep=page.getByRole('checkbox',{name:'Stay signed in on this device'});
+ await keep.setChecked(remember);
  await page.getByLabel('Email address').fill(user.email);
  await page.getByLabel('Password').fill('standalone-fixture');
  await page.getByRole('button',{name:'Sign in',exact:true}).click();
@@ -768,7 +770,7 @@ async function run(){
    let ratingPromptEnabled=false;
    const {promise:queuedRatingNotice,resolve:ratingNoticeRefreshed}=Promise.withResolvers();
    let accountChecks=0,roleChecks=0,dashboardChecks=0,tokenRequests=0;
-   let mfaVerified=false;
+   let mfaVerified=false,temporarilyOffline=false;
    setFixtureHandler(async route=>{
     const req=route.request(),target=new URL(req.url()),name=target.pathname.split('/').pop();
     const fixtureSession=mfaVerified?verifiedSession:session;
@@ -916,7 +918,7 @@ async function run(){
      roleChecks++;
      assert.equal(req.headers().authorization,'Bearer '+fixtureSession.access_token);
      if(state==='signout'){checked(true);await waitToReply}
-     await route.fulfill(state==='unavailable'?{status:404,json:{message:'Missing RPC'}}:
+     await route.fulfill(state==='unavailable'||temporarilyOffline?{status:404,json:{message:'Missing RPC'}}:
       {json:{is_admin:approved,requires_mfa:state==='admin-mfa'&&!mfaVerified}});
      checked(true);
      return;
@@ -1046,9 +1048,11 @@ async function run(){
     }else{
      if(approved){
       const priorAccountChecks=accountChecks;
-      await signInAdmin(page,adminUrl);
+      const adminKey=namespace+'hh-admin-console:v1';
+      await signInAdmin(page,adminUrl,state==='admin-mfa');
       if(state==='admin-mfa'){
        await page.getByRole('heading',{name:'Verify your sign-in',exact:true}).waitFor();
+       assert.equal(await page.evaluate(k=>localStorage.getItem(k),adminKey),null,'No pending Admin login on disk');
        assert.equal(dashboardChecks,0);
        assert.equal(await page.locator('input[type="password"]').count(),0);
        const code=page.getByRole('textbox',{name:'Verification code',exact:true});
@@ -1066,6 +1070,32 @@ async function run(){
       assert.ok(dashboardChecks>0);
       assert.equal(await page.locator('input[type="password"]').count(),0);
       assert.equal(context.pages().length,1);
+      if(state==='admin-mfa'||state==='authorized-visit'){
+       const trusted=state==='admin-mfa';
+       assert.equal(await page.evaluate(k=>!!localStorage.getItem(k),adminKey),trusted);
+       assert.equal(await page.evaluate(k=>!!sessionStorage.getItem(k),adminKey),!trusted);
+       const before=roleChecks;
+       await page.close();
+       const reopened=await context.newPage();
+       temporarilyOffline=trusted;
+       await reopened.goto(adminUrl);
+       if(trusted){
+        await reopened.getByRole('heading',{name:'Let’s reconnect'}).waitFor();
+        assert.equal(await reopened.getByRole('navigation',{name:'Admin Dashboard'}).count(),0);
+        temporarilyOffline=false;
+        await reopened.evaluate(()=>window.dispatchEvent(new Event('online')));
+        await reopened.getByRole('heading',{name:'Releases',exact:true}).waitFor();
+        assert.ok(roleChecks>before,'Saved sign-in must still pass a server access check');
+        await reopened.getByRole('button',{name:'Sign out',exact:true}).click();
+        await checkAdminBlocked(reopened);
+        assert.equal(await reopened.evaluate(k=>localStorage.getItem(k),adminKey),null);
+        assert.ok(await reopened.evaluate(k=>localStorage.getItem(k),rememberedAuthKey),'Family login is independent');
+        await reopened.reload();
+       }
+       await checkAdminBlocked(reopened);
+       assert.equal(tokenRequests,1);
+       continue;
+      }
       if(state==='authorized-visit')assert.equal(await page.evaluate(key=>localStorage.getItem(key),rememberedAuthKey),null);
       if(state==='admin-notice-image')await checkAdminNoticeImage(page,noticeWrites,storageRequests);
       if(state==='admin-palette-schedule')await checkAdminPaletteSchedule(page,paletteWrites);
@@ -1114,9 +1144,11 @@ async function run(){
       }
      }else{
       assert.equal(await link.count(),0,state);
-      await signInAdmin(page,adminUrl);
+      await signInAdmin(page,adminUrl,true);
       await page.getByRole('alert').waitFor();
-      await checkAdminBlocked(page);
+      assert.equal(await page.evaluate(k=>localStorage.getItem(k),namespace+'hh-admin-console:v1'),null);
+      if(state==='unavailable')await page.getByRole('button',{name:'Try again'}).waitFor();
+      else await checkAdminBlocked(page);
       assert.equal(dashboardChecks,0);
       await page.goto(url);
       await page.getByRole('heading',{name:'Today & coming up',exact:true}).waitFor();

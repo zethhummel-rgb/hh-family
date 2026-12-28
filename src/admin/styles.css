@@ -48,6 +48,9 @@ button.primary:hover:not(:disabled) { background: #2e4a39; }
 .auth-card { width: min(430px, calc(100% - 2rem)); margin: clamp(2.4rem, 12vh, 6.5rem) auto 3rem; padding: clamp(1.3rem, 5vw, 2.1rem); }
 .auth-card > p { margin: .75rem 0; color: var(--muted); }
 .auth-card form { margin-top: 1.15rem; }
+.auth-card .remember-admin { display: flex; align-items: center; gap: .65rem; min-height: 44px; cursor: pointer; }
+.auth-card .remember-admin input { width: 1.2rem; min-height: 0; height: 1.2rem; margin: 0; flex: none; accent-color: var(--sage); }
+.auth-card #remember-info { display: block; color: var(--muted); margin-left: 1.85rem; }
 .auth-card .sign-out-link { margin-top: .9rem; }
 .auth-card details { margin-top: .6rem; overflow-wrap: anywhere; }
 .qr { display: block; margin: .6rem auto; }

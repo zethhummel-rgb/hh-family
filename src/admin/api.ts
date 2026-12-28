@@ -1,13 +1,62 @@
 import {createClient, type SupabaseClient} from '@supabase/supabase-js';
 import {authNamespace, publicConfig} from '../config';
 
-const storageKey = `${authNamespace}hh-admin-console:v1`;
+export const storageKey = `${authNamespace}hh-admin-console:v1`;
+const rememberKey = storageKey + ':remember';
+// A password-only or unapproved session stays in this window. Only a
+// successful server-side Admin and MFA check can promote it to this device.
+const adminStorage = {
+  getItem(key: string) {
+    if (sessionStorage.getItem(storageKey) || sessionStorage.getItem(rememberKey)) return sessionStorage.getItem(key);
+    try { return localStorage.getItem(key); } catch { return null; }
+  },
+  setItem(key: string, value: string) {
+    const temporary = sessionStorage.getItem(rememberKey) || sessionStorage.getItem(storageKey);
+    const target = temporary ? sessionStorage : localStorage;
+    target.setItem(key, value);
+  },
+  removeItem(key: string) {
+    if (!sessionStorage.getItem(storageKey) && !sessionStorage.getItem(rememberKey)) {
+      localStorage.removeItem(key);
+    }
+    sessionStorage.removeItem(key);
+    if (key === storageKey) sessionStorage.removeItem(rememberKey);
+  },
+};
+
+export function beginAdminLogin(remember: boolean) {
+  if (remember) {
+    try {
+      localStorage.setItem(rememberKey, 'check');
+      if (localStorage.getItem(rememberKey) !== 'check') throw Error();
+      localStorage.removeItem(rememberKey);
+    } catch {
+      throw Error('This device cannot save your sign-in. Uncheck “Stay signed in” to use Admin for this visit.');
+    }
+  }
+  sessionStorage.setItem(rememberKey, remember ? 'yes' : 'no');
+}
+
+export function cancelPendingAdminLogin() {
+  if (!sessionStorage.getItem(storageKey)) sessionStorage.removeItem(rememberKey);
+}
+
+export function rememberVerifiedAdmin(userId: string) {
+  if (sessionStorage.getItem(rememberKey) !== 'yes') return;
+  const value = sessionStorage.getItem(storageKey);
+  if (!value || JSON.parse(value)?.user?.id !== userId) throw Error('Sign-in changed.');
+  localStorage.setItem(storageKey, value);
+  if (localStorage.getItem(storageKey) !== value) throw Error('Sign-in could not be saved.');
+  sessionStorage.removeItem(storageKey);
+  sessionStorage.removeItem(rememberKey);
+}
+
 let standaloneClient: SupabaseClient | undefined;
 export function standaloneAdminClient(): SupabaseClient {
   return standaloneClient ??= createClient(publicConfig.url, publicConfig.key, {
     auth: {
       storageKey,
-      storage: window.sessionStorage,
+      storage: adminStorage,
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: false,
