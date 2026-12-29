@@ -1,4 +1,4 @@
-name: HH Admin · Remember verified sign-ins
+name: HH Admin · New member announcement controls
 on: workflow_dispatch
 permissions:
   contents: read
@@ -25,9 +25,9 @@ jobs:
           persist-credentials: false
       - name: Require the pinned Admin change and original HH archive
         run: |
-          test "$(git rev-parse HEAD^)" = "b81c475b6c07d10b3c2bb40851c29dae26b91917"
-          git diff --exit-code b81c475b6c07d10b3c2bb40851c29dae26b91917 HEAD -- . ':!.github/workflows/hh-iphone-admin.yml'
-          git diff --exit-code 4155adf2814c87272fb4cfe97edf99be1e4ca97a HEAD^ -- . ':!src/admin/api.ts' ':!src/admin/main.tsx' ':!src/admin/styles.css' ':!scripts/polish-browser/admin-menu.cjs'
+          test "$(git rev-parse HEAD^)" = "ea91a3cb4c40fe4061794cf37fe85cb75d7cdc09"
+          git diff --exit-code ea91a3cb4c40fe4061794cf37fe85cb75d7cdc09 HEAD -- . ':!.github/workflows/hh-iphone-admin.yml'
+          git diff --exit-code a7c6d3791b31d66438b1bcb4d14d93768efd2137 HEAD^ -- . ':!src/admin/ContentPanel.tsx' ':!src/admin/styles.css' ':!scripts/polish-browser/admin-menu.cjs' ':!scripts/check-hh-admin-releases-database.mjs' ':!scripts/check-iphone-releases.mjs' ':!supabase/migrations/20261229012038_hh_new_member_announcements.sql'
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
@@ -42,7 +42,7 @@ jobs:
         env:
           HH_ADMIN_MENU_TARGET: live
           HH_ADMIN_MENU_DIST: approved
-          HH_ADMIN_MENU_SCENARIOS: signed-out,callback,ordinary,unavailable,authorized-visit,admin-mfa,admin-releases,admin-release-disconnected
+          HH_ADMIN_MENU_SCENARIOS: signed-out,callback,ordinary,unavailable,authorized-visit,admin-mfa,admin-notice-image,admin-releases,admin-release-disconnected
         run: |
           npm ci --ignore-scripts
           node --experimental-strip-types scripts/check-apple-release.mjs
@@ -67,8 +67,8 @@ jobs:
             const res=await fetch(site+'hh-release.json?check='+Date.now(),{redirect:'error'});
             assert(res.ok);
             assert.deepEqual(await res.json(),{...base,
-              id:'1eb22c5d-1e92-45e4-a01c-987a11a79984',commit_sha:'4155adf2814c87272fb4cfe97edf99be1e4ca97a',
-              admin_asset:'assets/admin-DQ4D6jN8.js',admin_sha256:'2a66125046609109f89e9b2cdfd5f48996ce4e73661575af23b869ea3b38ba99'
+              id:'8c977ca9-766b-441c-8bb1-ab711dc35d3a',commit_sha:'a7c6d3791b31d66438b1bcb4d14d93768efd2137',
+              admin_asset:'assets/admin-Bvs1sEvL.js',admin_sha256:'bea324b414a5bf6caf7c0e023bd8de22c0918186f080a8ab79a2efa0d4f5bd82'
             },'The published HH build changed during setup. Stop.');
           }
           const admin=new Set(['admin.html','admin.webmanifest','icons/admin-v2-180.png','icons/admin-v2-192.png','icons/admin-v2-512.png']);
@@ -85,6 +85,7 @@ jobs:
           assert.equal(base.app_sha256,published.app_sha256);
           assert.notEqual(base.admin_asset,published.admin_asset);
           assert(readFileSync(target+'/'+published.admin_asset,'utf8').includes('Stay signed in on this device'));
+          assert(readFileSync(target+'/'+published.admin_asset,'utf8').includes('Show to new members'));
           assert(readFileSync(target+'/admin.html','utf8').includes('admin-v2-180.png'));
           assert(readFileSync(target+'/admin.html','utf8').includes('noindex'));
           writeFileSync(target+'/hh-release.json',JSON.stringify(published,null,2)+'\n');
