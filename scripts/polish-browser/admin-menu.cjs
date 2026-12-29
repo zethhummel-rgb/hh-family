@@ -193,7 +193,11 @@ async function checkArtworkOnlyPopup(container){
 async function checkAdminNoticeImage(page,noticeWrites,storageRequests){
  await page.getByRole('button',{name:'Notices & updates',exact:true}).click();
  const compose=page.getByRole('region',{name:'Write a notice'});
+ const includeNew=compose.getByRole('checkbox',{name:'Show to new members',exact:true});
+ assert.equal(await includeNew.isChecked(),false);
+ await includeNew.check();
  await compose.getByRole('combobox',{name:'Notice type'}).selectOption('update');
+ assert.equal(await compose.getByRole('checkbox').count(),0);
  const releaseVersion='V2.3';
  const imageAlt='Two green and gold squares.';
  const previewButton=compose.getByRole('button',{name:'Preview notice',exact:true});
@@ -245,6 +249,32 @@ async function checkAdminNoticeImage(page,noticeWrites,storageRequests){
  });
  assert.deepEqual(storageRequests[0],{method:'POST',path:`/storage/v1/object/${noticeImageBucket}/${imagePath}`});
  await page.getByRole('button',{name:`Archive ${releaseVersion} · ${imageAlt}`,exact:true}).waitFor();
+ const history=page.getByRole('region',{name:'Notice history'});
+ assert.equal(await history.getByRole('checkbox').count(),0);
+ await page.setViewportSize({width:375,height:810});
+ await compose.getByRole('combobox',{name:'Notice type'}).selectOption('notice');
+ assert.equal(await includeNew.isChecked(),false);
+ await titleInput.fill('Welcome');
+ await compose.getByRole('textbox',{name:'Message',exact:true}).fill('A welcome announcement.');
+ await previewButton.click();
+ await compose.getByText(/members only\./).waitFor();
+ await compose.getByRole('button',{name:'Keep editing'}).click();
+ await includeNew.check();
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ await previewButton.click();
+ await compose.getByText(/current and new/).waitFor();
+ await compose.getByRole('button',{name:'Publish notice',exact:true}).click();
+ const published=history.getByRole('checkbox',{name:'Show to new members · Welcome',exact:true});
+ await published.waitFor();
+ assert.equal(await includeNew.isChecked(),false);
+ assert.equal(await published.isChecked(),true);
+ assert.equal(noticeWrites[1].payload.show_to_new_members,true);
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ await published.uncheck();
+ await page.getByRole('status').filter({hasText:'New members can still read this'}).waitFor();
+ assert.equal(await published.isChecked(),false);
+ assert.deepEqual(noticeWrites[2],{action:'set_notice_audience',payload:{id:noticeWrites[1].payload.id,show_to_new_members:false}});
+ assert.equal(storageRequests.length,1);
 }
 
 async function checkPaletteGroups(page){
@@ -957,9 +987,13 @@ async function run(){
      data={notices:[],seasonal_palettes:[],palette_schedule:[]};
      if(request.action==='publish_notice'){
       assert.equal(state,'admin-notice-image');
-      assert.equal(storageRequests.length,1,'The artwork must upload before publishing');
+      assert.equal(storageRequests.length,1,'Only the artwork post needs an upload');
       noticeWrites.push(request);
       data.notices=[{...request.payload,published_at:'2026-11-29T17:00:00Z'}];
+     }else if(request.action==='set_notice_audience'){
+      assert.equal(state,'admin-notice-image');
+      noticeWrites.push(request);
+      data.notices=[{...noticeWrites[1].payload,...request.payload,published_at:'2026-11-29T17:00:00Z'}];
      }else if(request.action==='set_palette'){
       assert.equal(state,'admin-palette-schedule');
       paletteWrites.push(request);

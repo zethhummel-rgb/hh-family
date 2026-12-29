@@ -99,6 +99,11 @@ form { display: grid; gap: .9rem; }
 .content-workspace { grid-template-columns: minmax(246px, 1fr) minmax(0, 1.35fr); }
 .content-intro { margin-block: .65rem 1rem; }
 .notice-preview { display: grid; gap: .65rem; overflow-wrap: anywhere; }
+.notice-audience { padding: .2rem .8rem .75rem; background: #f1f5ee; border: 1px solid var(--line); border-radius: .65rem; }
+.notice-audience .detail { margin: 0 0 0 1.75rem; }
+.notice-check { display: flex; align-items: center; gap: .6rem; min-height: 2.75rem; cursor: pointer; }
+.notice-check input { flex: none; width: 1.15rem; height: 1.15rem; min-height: 0; margin: 0; padding: 0; accent-color: var(--sage); }
+.notice-check input:focus-visible { outline: 3px solid #62856c; outline-offset: 3px; }
 .notice-preview h3 { margin: 0; }
 .notice-preview p { white-space: pre-wrap; }
 .notice-preview .member-notice-preview { box-shadow: 0 8px 24px #21362d16; }

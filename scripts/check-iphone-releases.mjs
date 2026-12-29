@@ -4,6 +4,7 @@ export async function checkPhoneReleases({db,as,service,value,uid,people,setOper
  await db.exec('reset role');
  await db.exec(read('supabase/migrations/20261127174649_hh_member_notice_acknowledgements.sql'));
  await db.exec(read('supabase/migrations/20261226195200_hh_iphone_announcements.sql'));
+ await db.exec(read('supabase/migrations/20261229012038_hh_new_member_announcements.sql'));
  const run=async(op,payload={})=>{
   await db.exec('savepoint worker_test');
   try{return await value('select public.hh_iphone_worker($1,$2)',[op,payload]);}
@@ -68,6 +69,7 @@ export async function checkPhoneReleases({db,as,service,value,uid,people,setOper
  }
  await header('10');
  assert.deepEqual((await memberContent()).notices.map(n=>n.release_version),['V1.2']);
+ assert.equal((await memberContent()).notices[0].show_to_new_members,false);
  assert.equal((await notices()).notices[0].image_path,image);
  await setOperation('object.get_authenticated');
  assert.equal(await value('select count(*)::int from storage.objects where name=$1',[image]),1);

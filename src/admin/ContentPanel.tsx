@@ -25,11 +25,12 @@ type Notice = {
   image_path?: string | null;
   image_alt?: string | null;
   release_version?: string | null;
+  show_to_new_members?: boolean;
 };
 type Contents = {notices: Notice[]; seasonal_palettes: Season[]; palette_schedule?: Schedule[]};
 type Artwork = {file: File; extension: NonNullable<ReturnType<typeof noticeImageExtension>>; url: string};
-type Draft = {id: string; kind: NoticeKind; title: string; body: string; artwork?: Artwork; alt: string; releaseVersion?: string};
-type Action = 'snapshot' | 'publish_notice' | 'archive_notice' | 'set_palette';
+type Draft = {id: string; kind: NoticeKind; title: string; body: string; artwork?: Artwork; alt: string; releaseVersion?: string; showToNewMembers: boolean};
+type Action = 'snapshot' | 'publish_notice' | 'archive_notice' | 'set_notice_audience' | 'set_palette';
 const dates = new Intl.DateTimeFormat('en-CA', {dateStyle: 'medium', timeStyle: 'short'});
 
 async function requestContent(getClient: GetAdminClient, action: Action, payload: Record<string, unknown> = {}): Promise<Contents> {
@@ -47,6 +48,8 @@ export default function ContentPanel({view, getClient}: {view: 'notices' | 'pale
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
   const [kind, setKind] = useState<NoticeKind>('notice');
+  const [showToNewMembers, setShowToNewMembers] = useState(false);
+  const [pendingAudience, setPendingAudience] = useState<{id: string; checked: boolean}>();
   const [releaseVersion, setReleaseVersion] = useState<string>(appReleaseVersion);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
@@ -122,6 +125,17 @@ export default function ContentPanel({view, getClient}: {view: 'notices' | 'pale
     setError('');
   }
 
+  async function changeAudience(id: string, checked: boolean) {
+    if (submitting.current) return;
+    setPendingAudience({id, checked});
+    try {
+      await save('set_notice_audience', {id, show_to_new_members: checked},
+        checked ? 'New members will see this pop-up.' : 'New members can still read this in Notices & updates.');
+    } finally {
+      setPendingAudience(undefined);
+    }
+  }
+
   async function chooseArtwork(event: ChangeEvent<HTMLInputElement>) {
     const input = event.currentTarget;
     const file = input.files?.[0];
@@ -178,9 +192,10 @@ export default function ContentPanel({view, getClient}: {view: 'notices' | 'pale
     setError('');
     setFeedback('');
     const last = draft.current;
+    const includeNew = kind === 'notice' && showToNewMembers;
     const next = last?.title === cleanTitle && last.body === cleanBody && last.kind === kind && last.artwork === artwork && last.alt === cleanAlt
-      && last.releaseVersion === cleanRelease
-      ? last : {id: crypto.randomUUID(), kind, title: cleanTitle, body: cleanBody, artwork, alt: cleanAlt, releaseVersion: cleanRelease};
+      && last.releaseVersion === cleanRelease && last.showToNewMembers === includeNew
+      ? last : {id: crypto.randomUUID(), kind, title: cleanTitle, body: cleanBody, artwork, alt: cleanAlt, releaseVersion: cleanRelease, showToNewMembers: includeNew};
     draft.current = next;
     setPreview(next);
   }
@@ -211,6 +226,7 @@ export default function ContentPanel({view, getClient}: {view: 'notices' | 'pale
     const imagePath = image ? `${id}/artwork.${image.extension}` : undefined;
     const fields = {
       id, kind, title, body,
+      ...(kind === 'notice' ? {show_to_new_members: preview.showToNewMembers} : {}),
       ...(version ? {release_version: version} : {}),
       ...(imagePath ? {image_path: imagePath, image_alt: imageAlt} : {}),
     };
@@ -221,6 +237,7 @@ export default function ContentPanel({view, getClient}: {view: 'notices' | 'pale
       setTitle('');
       setBody('');
       setReleaseVersion(appReleaseVersion);
+      setShowToNewMembers(false);
       removeArtwork();
     }
   }
@@ -236,11 +253,18 @@ export default function ContentPanel({view, getClient}: {view: 'notices' | 'pale
     {data && view === 'notices' && <div className="workspace content-workspace">
       <section className="panel" aria-labelledby="compose-heading">
         <h2 id="compose-heading">Write a notice</h2>
-        <p className="detail content-intro">Published notices open as pop-ups for members in HH.</p>
+        <p className="detail content-intro">Everyone can read published posts in Notices &amp; updates.</p>
         {!preview ? <form onSubmit={review}>
-          <label><span>Type</span><select aria-label="Notice type" value={kind} onChange={(event) => setKind(event.target.value as NoticeKind)}>
+          <label><span>Type</span><select aria-label="Notice type" value={kind} onChange={(event) => {setKind(event.target.value as NoticeKind);setShowToNewMembers(false);}}>
             <option value="notice">Announcement</option><option value="update">App update</option>
           </select></label>
+          {kind === 'notice' && <div className="notice-audience">
+            <label className="notice-check">
+              <input type="checkbox" checked={showToNewMembers} onChange={event => setShowToNewMembers(event.target.checked)} aria-describedby="notice-audience-hint" />
+              Show to new members
+            </label>
+            <p id="notice-audience-hint" className="detail">Also show this pop-up after the tour to people who sign up after you post it.</p>
+          </div>}
           {kind === 'update' && <div>
             <label>App version
               <input ref={releaseInput} value={releaseVersion} onChange={(event) => setReleaseVersion(event.target.value)}
@@ -274,7 +298,7 @@ export default function ContentPanel({view, getClient}: {view: 'notices' | 'pale
               image={preview.artwork ? {url: preview.artwork.url, alt: preview.alt} : undefined}
               action={<span className="preview-acknowledge">Got it</span>} />
           </div>
-          <p className="detail">Publish this notice to all {testEnvironment ? 'HH TEST' : 'HH'} households?</p>
+          <p className="detail">Pop-up for {preview.showToNewMembers ? 'current and new' : 'current'} {testEnvironment ? 'HH TEST' : 'HH'} members{preview.showToNewMembers ? '' : ' only'}.</p>
           <div className="inline-actions">
             <button type="button" className="primary" disabled={busy} onClick={() => void publish()}>Publish notice</button>
             <button type="button" disabled={busy} onClick={() => setPreview(undefined)}>Keep editing</button>
@@ -294,6 +318,13 @@ export default function ContentPanel({view, getClient}: {view: 'notices' | 'pale
                 <span className="detail">{row.kind === 'update' ? 'App update' : 'Announcement'} · {dates.format(new Date(row.published_at))}</span>
                 {row.body && <p className="request-note">{row.body}</p>}
                 {typedTitle && row.image_path && row.image_alt && <p className="detail notice-history-alt">Image · {row.image_alt}</p>}
+                {row.kind === 'notice' && !row.archived_at && <label className="notice-check">
+                  <input type="checkbox" aria-label={`Show to new members · ${displayTitle}`}
+                    checked={pendingAudience?.id === row.id ? pendingAudience.checked : row.show_to_new_members === true}
+                    disabled={busy} onChange={event => void changeAudience(row.id, event.target.checked)} />
+                  Show to new members
+                  {pendingAudience?.id === row.id && <small role="status">Saving…</small>}
+                </label>}
               </div>
               <div className="record-actions">
                 {row.archived_at ? <span className="status expired">Archived</span> : <>

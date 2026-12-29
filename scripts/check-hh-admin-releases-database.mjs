@@ -224,6 +224,57 @@ try{
  await as('member');
  assert.equal((await notices()).notices.some(item=>item.id===quiet.id),false);
  assert.equal((await memberContent()).notices.some(item=>item.id===quiet.id),false);
+ // Exercise the rollout with real pre-existing posts, including a release and a dismissal.
+ await db.exec('reset role');
+ for (const name of ['20261127174649_hh_member_notice_acknowledgements','20261226195200_hh_iphone_announcements']){
+  await db.exec(read('supabase/migrations/'+name+'.sql'));
+ }
+ await as('member');
+ const acknowledge=id=>value('select public.hh_member_acknowledge_notices($1::uuid[])',[[id]]);
+ await acknowledge(uid(99));
+ const beforeAudience=await notices();
+ await db.exec('reset role');
+ await db.exec(read('supabase/migrations/20261229012038_hh_new_member_announcements.sql'));
+ await as('member');
+ const changeAudience=(id,flag)=>content('set_notice_audience',{id,show_to_new_members:flag});
+ const existing=uid(99), opted={id:uid(98),kind:'notice',title:'Welcome',body:'For later members too.',show_to_new_members:true};
+ const find=(snapshot,id)=>snapshot.notices.find(row=>row.id===id);
+ assert.deepEqual(await notices(),beforeAudience);
+ assert.equal(find(await memberContent(),existing).show_to_new_members,false);
+ assert.equal(find(await memberContent(),first.id).show_to_new_members,false);
+ await assert.rejects(changeAudience(existing,true),/Admin access required/);
+ await assert.rejects(content('publish_notice',opted),/Admin access required/);
+ await as('operator');
+ await assert.rejects(changeAudience(existing,true),/Verify your second factor/);
+ await as('operator','aal2');
+ for(const invalid of [null,'true',1,{}]){
+  await assert.rejects(changeAudience(existing,invalid),/valid announcement audience/);
+  await assert.rejects(content('publish_notice',{...opted,show_to_new_members:invalid}),/valid announcement audience/);
+ }
+ await assert.rejects(changeAudience(first.id,true),/active announcement/);
+ await assert.rejects(content('publish_notice',{...opted,kind:'update',release_version:'V5.1'}),/valid announcement audience/);
+ const posted=find(await content('publish_notice',opted),opted.id);
+ assert.equal(posted.show_to_new_members,true);
+ assert.deepEqual(find(await content('publish_notice',opted),opted.id),posted);
+ await assert.rejects(content('publish_notice',{...opted,show_to_new_members:false}),/already published/);
+ const legacy={id:uid(97),kind:'notice',title:'Default',body:'Existing members only.'};
+ assert.equal(find(await content('publish_notice',legacy),legacy.id).show_to_new_members,false);
+ const changed=find(await changeAudience(existing,true),existing);
+ assert.equal(changed.published_at,find(beforeAudience,existing).published_at);
+ assert.equal(find(await changeAudience(opted.id,false),opted.id).show_to_new_members,false);
+ await as('member');
+ const afterAudience=await memberContent();
+ assert.equal(find(afterAudience,existing).show_to_new_members,true);
+ assert.deepEqual(afterAudience.acknowledged_notice_ids,[existing]);
+ assert.equal(find(afterAudience,opted.id).show_to_new_members,false);
+ assert.deepEqual(find(await notices(),existing),find(beforeAudience,existing));
+ assert.ok(find(await notices(),legacy.id));
+ await as('operator','aal2');
+ await content('archive_notice',{id:opted.id});
+ await assert.rejects(changeAudience(opted.id,true),/active announcement/);
+ await as('member');
+ assert.equal(find(await notices(),opted.id),undefined);
+ console.log('New member announcement settings, permissions, release exclusions, history and dismissals passed.');
  await db.exec('reset role;update private.hh_admin_auth_policy set require_mfa=false;');
  await as('operator');
  assert.equal((await account('snapshot')).can_release,true);
