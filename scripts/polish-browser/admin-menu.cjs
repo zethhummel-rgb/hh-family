@@ -50,6 +50,7 @@ const noticeHistory=[
   published_at:'2026-11-26T17:00:00Z'},
 ];
 const signupTime='2026-11-28T17:00:00Z';
+const welcomeNotice={...noticeHistory[1],id:'welcome',title:'Welcome to HH',show_to_new_members:true};
 const postSignupUpdate={...notices[1],title:'Update published after signup',published_at:'2026-11-29T17:00:00Z'};
 const festivePalettes={spring:'Spring Garden',summer:'Summer Shore',easter:'Easter',halloween:'Halloween',thanksgiving:'Thanksgiving',christmas:'Christmas'};
 const seasonalPaletteIds=['spring','summer','autumn','winter','easter','halloween','thanksgiving','christmas'];
@@ -385,7 +386,7 @@ async function checkMemberNoticeHistory(page,historyRequests){
  await newerPopup.getByText(postSignupUpdate.title,{exact:true}).waitFor();
  await newerPopup.getByRole('button',{name:'Got it',exact:true}).click();
  const announcement=page.getByRole('dialog',{name:'Notice',exact:true});
- await announcement.getByText(noticeHistory[1].title,{exact:true}).waitFor();
+ await announcement.getByText(welcomeNotice.title,{exact:true}).waitFor();
  await announcement.getByRole('button',{name:'Got it',exact:true}).click();
  await announcement.waitFor({state:'detached'});
  assert.equal(await page.getByRole('dialog',{name:/App update$/}).count(),0,'Updates from before signup never open as pop-ups');
@@ -779,7 +780,7 @@ async function run(){
    const {promise:waitToReply,resolve:reply}=Promise.withResolvers();
    let activeSeasons=state==='member-palettes'?seasonalPaletteIds:['spring','spring','unknown'];
    const initialNotices={'rating-submit':notices.slice(0,1),'rating-dismiss':[],'rating-no-comment':[],'rating-unquoted':[],'member-palettes':[],'member-images':imageNotices,
-    'member-notice-history':[postSignupUpdate,...noticeHistory]};
+    'member-notice-history':[postSignupUpdate,...noticeHistory,welcomeNotice]};
    let publishedNotices=initialNotices[state]??notices;
    const acknowledgedNotices=new Set();
    let ratingComplete=false;

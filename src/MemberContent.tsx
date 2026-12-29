@@ -8,7 +8,7 @@ import {isNoticeImagePath,noticeImageBucket,noticeImageExtension,noticeImageMaxB
 import {isSeasonalPalette,type SeasonalPaletteId} from './palettes';
 import {isCurrentAuthClient,supabase} from './supabase';
 
-type MemberNotice={id:string;kind:'notice'|'update';title:string;body:string;published_at:string;image_path?:string|null;image_alt?:string|null;release_version?:string|null};
+type MemberNotice={id:string;kind:'notice'|'update';title:string;body:string;published_at:string;image_path?:string|null;image_alt?:string|null;release_version?:string|null;show_to_new_members?:boolean};
 type MemberContent={notices:MemberNotice[];acknowledgedNoticeIds:string[];seasons:SeasonalPaletteId[];expiries:Partial<Record<SeasonalPaletteId,number>>;ratingEligible:boolean};
 type RatingInput={stars:number;comment:string;allow_quote:boolean};
 const emptyContent:MemberContent={notices:[],acknowledgedNoticeIds:[],seasons:[],expiries:{},ratingEligible:false};
@@ -73,9 +73,11 @@ export function useMemberContent(userId:string,enabled:boolean){
      if(Number.isFinite(end))expiries[id]=end;
     }
     const accountCreatedAt=Date.parse(auth.session.user.created_at);
-    const popupNotices=Number.isFinite(accountCreatedAt)
-     ?notices.filter((notice:MemberNotice)=>notice.kind!=='update'||Date.parse(notice.published_at)>=accountCreatedAt)
-     :notices;
+    // History is fetched separately. Only an explicit announcement opt-in can
+    // bypass the signup cutoff, never the member's previous dismissal.
+    const popupNotices=notices.filter((notice:MemberNotice)=>
+     Date.parse(notice.published_at)>=accountCreatedAt||
+     (notice.kind==='notice'&&notice.show_to_new_members===true));
     setSnapshot({client,userId,requestedAt,content:{notices:popupNotices,acknowledgedNoticeIds,seasons,expiries,ratingEligible:data?.rating_eligible===true}});
     const localDismissals=new Set(readDismissals(userId)),synced=new Set(acknowledgedNoticeIds);
     const pending=notices.filter((notice:MemberNotice)=>localDismissals.has(notice.id)&&!synced.has(notice.id)).slice(0,50);
