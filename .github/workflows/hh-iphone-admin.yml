@@ -1,4 +1,4 @@
-name: HH Admin · New member announcement controls
+name: HH Admin · Invitations without a household quota
 on: workflow_dispatch
 permissions:
   contents: read
@@ -25,9 +25,12 @@ jobs:
           persist-credentials: false
       - name: Require the pinned Admin change and original HH archive
         run: |
-          test "$(git rev-parse HEAD^)" = "ea91a3cb4c40fe4061794cf37fe85cb75d7cdc09"
-          git diff --exit-code ea91a3cb4c40fe4061794cf37fe85cb75d7cdc09 HEAD -- . ':!.github/workflows/hh-iphone-admin.yml'
-          git diff --exit-code a7c6d3791b31d66438b1bcb4d14d93768efd2137 HEAD^ -- . ':!src/admin/ContentPanel.tsx' ':!src/admin/styles.css' ':!scripts/polish-browser/admin-menu.cjs' ':!scripts/check-hh-admin-releases-database.mjs' ':!scripts/check-iphone-releases.mjs' ':!supabase/migrations/20261229012038_hh_new_member_announcements.sql'
+          test "$(git rev-parse HEAD^)" = "40ba3fbf86c07c0a3818533960f22277e23e6681"
+          git diff --exit-code 40ba3fbf86c07c0a3818533960f22277e23e6681 HEAD -- . ':!.github/workflows/hh-iphone-admin.yml'
+          git diff --exit-code d85c0a60ee39b2290fbf45bd309dc00015eeb8e2 HEAD^ -- . ':!README.md' ':!scripts/check-hh-admin-database.mjs' ':!scripts/check-pilot-database.mjs' ':!scripts/polish-browser/admin-menu.cjs' ':!scripts/polish-browser/focused.cjs' ':!src/AdminHouseholds.tsx' ':!src/PilotInvites.tsx' ':!src/admin/api.ts' ':!src/admin/main.tsx' ':!src/admin/styles.css' ':!supabase/migrations/20261231011324_hh_unlimited_approved_households.sql'
+          # Keep the member build and displayed release number at the published V4.6.
+          git show c53a3777116d388f81c674519722fc767f949fd7:src/releaseVersion.ts > src/releaseVersion.ts
+          git show c53a3777116d388f81c674519722fc767f949fd7:src/MemberContent.tsx > src/MemberContent.tsx
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
@@ -42,10 +45,12 @@ jobs:
         env:
           HH_ADMIN_MENU_TARGET: live
           HH_ADMIN_MENU_DIST: approved
-          HH_ADMIN_MENU_SCENARIOS: signed-out,callback,ordinary,unavailable,authorized-visit,admin-mfa,admin-notice-image,admin-releases,admin-release-disconnected
+          HH_ADMIN_MENU_SCENARIOS: signed-out,callback,ordinary,unavailable,authorized,authorized-visit,admin-mfa,admin-notice-image,admin-releases,admin-release-disconnected
         run: |
           npm ci --ignore-scripts
           node --experimental-strip-types scripts/check-apple-release.mjs
+          node scripts/check-hh-admin-database.mjs
+          node --experimental-strip-types scripts/check-pilot-nudge.mjs
           node scripts/check-hh-admin-releases-database.mjs
           node scripts/check-hh-release-dispatch.mjs
           npm run build
@@ -67,8 +72,8 @@ jobs:
             const res=await fetch(site+'hh-release.json?check='+Date.now(),{redirect:'error'});
             assert(res.ok);
             assert.deepEqual(await res.json(),{...base,
-              id:'8c977ca9-766b-441c-8bb1-ab711dc35d3a',commit_sha:'a7c6d3791b31d66438b1bcb4d14d93768efd2137',
-              admin_asset:'assets/admin-Bvs1sEvL.js',admin_sha256:'bea324b414a5bf6caf7c0e023bd8de22c0918186f080a8ab79a2efa0d4f5bd82'
+              id:'81bd31cb-f500-4b83-9427-ad0ab7ef8b9a',commit_sha:'c53a3777116d388f81c674519722fc767f949fd7',
+              admin_asset:'assets/admin-DXXwzTKO.js',admin_sha256:'b8a0897e9f8ca0e78146f0748d86953acd662db7aa0dbd20da6fbedcd3f78ccb'
             },'The published HH build changed during setup. Stop.');
           }
           const admin=new Set(['admin.html','admin.webmanifest','icons/admin-v2-180.png','icons/admin-v2-192.png','icons/admin-v2-512.png']);
@@ -84,6 +89,9 @@ jobs:
           assert.equal(base.app_asset,published.app_asset);
           assert.equal(base.app_sha256,published.app_sha256);
           assert.notEqual(base.admin_asset,published.admin_asset);
+          const adminCode=readFileSync(target+'/'+published.admin_asset,'utf8');
+          assert(adminCode.includes('invitation-summary')&&!adminCode.includes('pilot places reserved'));
+          assert(!adminCode.includes('capacity.total'));
           assert(readFileSync(target+'/'+published.admin_asset,'utf8').includes('Stay signed in on this device'));
           assert(readFileSync(target+'/'+published.admin_asset,'utf8').includes('Show to new members'));
           assert(readFileSync(target+'/admin.html','utf8').includes('admin-v2-180.png'));
