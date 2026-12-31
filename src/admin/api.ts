@@ -90,7 +90,6 @@ export type PilotRequest = {
 export type DashboardSnapshot = {
   requests: PilotRequest[];
   invitations: PilotInvitation[];
-  capacity: {used: number; total: number};
 };
 
 export type PilotRemoval = {action: 'dismiss_request' | 'delete_invite'; id: string; email: string};
@@ -108,7 +107,7 @@ export async function getDashboard(adminClient: AdminClient, removal?: PilotRemo
     ? {action: removal.action, payload: {id: removal.id}}
     : {action: 'snapshot'});
   if (error?.message === 'This invitation has already been accepted') throw Error('This invitation was already accepted. Refresh to see its current status.');
-  if (error || !Array.isArray(data?.requests) || !Array.isArray(data?.invitations) || !data.capacity) {
+  if (error || !Array.isArray(data?.requests) || !Array.isArray(data?.invitations)) {
     if (removal) throw Error('HH could not confirm the change. Try again.');
     throw Error('The dashboard could not be loaded. Refresh or sign in again.');
   }
@@ -120,7 +119,6 @@ export async function createPilotInvitation(adminClient: AdminClient, email: str
   if (typeof data?.token === 'string' && /^[0-9a-f]{64}$/.test(data.token)) return data.token;
   const message = error?.message.toLowerCase() ?? '';
   if (/already|duplicate/.test(message)) throw Error('This address already has a pilot invitation or account. Check the invitation list.');
-  if (/full|limit|capacity|places/.test(message)) throw Error('All pilot places are currently reserved. Review your invitations before trying again.');
   throw Error('The invitation could not be created. Refresh the list before trying again.');
 }
 

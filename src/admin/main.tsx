@@ -463,8 +463,10 @@ function Dashboard({getClient}: {getClient: GetAdminClient}) {
   const invitations = snapshot?.invitations.filter((invite) => invite.email.toLowerCase().includes(needle)
     && (filter === 'All' || invitationStatus(invite) === filter)) ?? [];
   const invitationsByEmail = new Map<string, {invite: PilotInvitation; status: InviteStatus}>();
+  const totals = {Accepted: 0, Pending: 0, Expired: 0};
   for (const invite of snapshot?.invitations ?? []) {
     const status = invitationStatus(invite);
+    totals[status]++;
     const current = invitationsByEmail.get(invite.email.toLowerCase());
     if (!current || current.status === 'Expired' || status === 'Accepted') invitationsByEmail.set(invite.email.toLowerCase(), {invite, status});
   }
@@ -478,10 +480,10 @@ function Dashboard({getClient}: {getClient: GetAdminClient}) {
   return <div className="workspace">
       <aside className="panel composer" aria-labelledby="invite-heading">
         <h2 id="invite-heading">Send an invitation</h2>
-        {snapshot && <p className="capacity">{snapshot.capacity.used} of {snapshot.capacity.total} pilot places reserved</p>}
+        {snapshot && <p className="invitation-summary">{totals.Accepted} accepted · {totals.Pending} pending</p>}
         <form onSubmit={send}>
           <label>Recipient email<input id="recipient" type="email" autoComplete="off" autoCapitalize="none" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={254} /></label>
-          <button className="primary" disabled={sending || loading || !!removal || !snapshot || snapshot.capacity.used >= snapshot.capacity.total}>{sending ? 'Working…' : testEnvironment ? 'Create invitation' : 'Send invitation'}</button>
+          <button className="primary" disabled={sending || loading || !!removal || !snapshot}>{sending ? 'Working…' : testEnvironment ? 'Create invitation' : 'Send invitation'}</button>
         </form>
         {sendError && <p className="message error" role="alert">{sendError}</p>}
         {receipt && <div className="receipt">

@@ -8,7 +8,7 @@ const read=(path)=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 const uid=(n)=>`10000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 const sha=(value)=>createHash('sha256').update(value).digest('hex');
 const value=async(sql,args=[])=>Object.values((await db.query(sql,args)).rows[0])[0];
-const roles={host:uid(1),admin:uid(2),owner:uid(3),invitee:uid(4),otherHost:uid(5),secondAdmin:uid(6),unapprovedAlias:uid(7)};
+const roles={host:uid(1),admin:uid(2),owner:uid(3),invitee:uid(4),otherHost:uid(5),secondAdmin:uid(6),unapprovedAlias:uid(7),prospect:uid(8)};
 const addresses={host:'originalhomeapp',admin:'account-owner',secondAdmin:'updatedhomeapp',unapprovedAlias:'updatedhomeapp+extra'};
 const email=(role)=>(addresses[role]||role.toLowerCase())+'@hh-qa.invalid';
 const as=async(role,aal='aal1')=>{
@@ -80,6 +80,7 @@ try{
  assert.deepEqual(await status(),{is_admin:false,requires_mfa:false});
  await assert.rejects(dashboard('snapshot'),/Admin access required/);
  await db.exec('reset role;');
+ await db.exec(read('supabase/migrations/20261231011324_hh_unlimited_approved_households.sql'));
  for(const role of ['host','admin','secondAdmin']){
   await db.query('insert into private.hh_site_admins(user_id,verified_email,pilot_host_user_id) values($1,$2,$3)',[roles[role],email(role),roles.host]);
  }
@@ -92,11 +93,11 @@ try{
  await assert.rejects(dashboard('snapshot'),/Verify your second factor/);
  await as('host','aal2');
  assert.deepEqual(await status(),{is_admin:true,requires_mfa:false});
- assert.deepEqual((await dashboard('snapshot')).capacity,{used:1,total:14});
+ assert.deepEqual((await dashboard('snapshot')).capacity,{used:1,total:'unlimited'});
  await as('secondAdmin','aal2');
  assert.deepEqual(await status(),{is_admin:true,requires_mfa:false});
  assert.equal(await value('select count(*)::int from public.household_members'),0);
- assert.deepEqual((await dashboard('snapshot')).capacity,{used:1,total:14});
+ assert.deepEqual((await dashboard('snapshot')).capacity,{used:1,total:'unlimited'});
  await as('unapprovedAlias','aal2');
  assert.deepEqual(await status(),{is_admin:false,requires_mfa:false});
  await assert.rejects(dashboard('snapshot'),/Admin access required/);
@@ -116,7 +117,7 @@ try{
  await assert.rejects(value('select private.hh_site_admin_issuer($1)',[roles.host]),/permission denied/);
  await assert.rejects(request('claim',{}),/permission denied/);
  await assert.rejects(mail('claim',{actorId:roles.admin,siteAdmin:true}),/permission denied/);
- assert.deepEqual((await dashboard('snapshot')).capacity,{used:1,total:14});
+ assert.deepEqual((await dashboard('snapshot')).capacity,{used:1,total:'unlimited'});
  await assert.rejects(dashboard('create_invite',{email:'broken@somewhere'}),/Enter a valid email address/);
  await assert.rejects(dashboard('create_invite',{email:email('owner')}),/already has a pilot invitation/);
  const {token}=await dashboard('create_invite',{email:' INVITEE@HH-QA.INVALID '});
@@ -244,7 +245,7 @@ try{
 
  await as('admin','aal2');
  const snapshot=await dashboard('snapshot');
- assert.deepEqual(snapshot.capacity,{used:2,total:14});
+ assert.deepEqual(snapshot.capacity,{used:2,total:'unlimited'});
  assert.equal(snapshot.requests.length,2);
  const saved=snapshot.requests.find(row=>row.id===submission.id);
  assert.deepEqual(Object.keys(saved).sort(),['email','heard_from','id','message','name','pilot_interest','received_at','status']);
@@ -299,20 +300,42 @@ try{
  assert.equal((await dashboard('dismiss_request',{id:preview.id})).requests.length,1);
  const afterRemoval=await dashboard('delete_invite',{id:disposableId});
  assert.equal(afterRemoval.invitations.some(row=>row.id===disposableId),false);
- assert.deepEqual(afterRemoval.capacity,{used:2,total:14});
+ assert.deepEqual(afterRemoval.capacity,{used:2,total:'unlimited'});
  assert.deepEqual(await dashboard('delete_invite',{id:disposableId}),afterRemoval);
  await asService();
  await assert.rejects(value("select public.invitation_registration('pilot',$1)",[disposableToken]),/unavailable|invalid|expired/i);
 
- // Each entry point observes the same cap and does not issue a duplicate invite.
+ // Reach the old limit with a mix of accepted and pending invitations.
  await as('host');
  for(let n=3;n<=13;n++)await value('select public.pilot_invitations($1,$2)',['create',`household-${n}@hh-qa.invalid`]);
  await as('secondAdmin','aal2');
  await dashboard('create_invite',{email:'fourteenth@hh-qa.invalid'});
- await assert.rejects(dashboard('create_invite',{email:'overflow@hh-qa.invalid'}),/fourteen invited households/);
+ const full=(await dashboard('snapshot')).capacity;
+ assert.deepEqual(full,{used:14,total:'unlimited'});
+ assert.equal(full.used>=full.total,false,'Cached Admin pages can still send at 14');
+
+ // A new request alone cannot create a household or issue an invitation.
+ const applicant={...answers,email:email('prospect')};
+ await asService();
+ assert.equal(await request('claim',{id:uid(14),answers:applicant,emailHash:sha(applicant.email),contentHash:sha(JSON.stringify(applicant))}),'claimed');
+ await as('prospect','aal2');
+ await assert.rejects(value("select public.create_household('Pending household','Applicant')"),/invitation-only/);
+ await assert.rejects(dashboard('create_invite',{email:applicant.email}),/Admin access required/);
+ await assert.rejects(value("select public.pilot_invitations('create',$1)",[applicant.email]),/Pilot host access required/);
+ await as('secondAdmin','aal2');
+ const pending=await dashboard('snapshot');
+ assert.ok(pending.requests.some(r=>r.email===applicant.email));
+ assert.equal(pending.invitations.length,14);
+ const fifteenth=await dashboard('create_invite',{email:applicant.email});
+ await assert.rejects(dashboard('create_invite',{email:applicant.email.toUpperCase()}),/already has a pilot invitation/);
+ await as('prospect');
+ assert.ok(await value("select public.create_pilot_household($1,'Fifteenth household','Applicant')",[fifteenth.token]));
+ await assert.rejects(value("select public.create_pilot_household($1,'Duplicate','Applicant')",[fifteenth.token]));
  await as('host');
- await assert.rejects(value("select public.pilot_invitations('create','overflow@hh-qa.invalid')"),/fourteen invited households/);
- assert.equal((await value("select public.pilot_invitations('list')")).length,14);
+ await assert.rejects(value("select public.pilot_invitations('create',$1)",[applicant.email]),/already has a pilot invitation/);
+ assert.ok((await value("select public.pilot_invitations('create','sixteenth@hh-qa.invalid')")).token);
+ assert.equal((await value("select public.pilot_invitations('list')")).length,16);
+ console.log('Approved household 15 and issued invitation 16. Requests alone, duplicate invites and token reuse denied.');
  await as('otherHost','aal2');
  await assert.rejects(dashboard('snapshot'),/Admin access required/);
  await db.exec('reset role;set role anon;');
@@ -352,7 +375,7 @@ try{
  await db.exec('reset role;update private.hh_admin_auth_policy set require_mfa=false where id=true;');
  await as('secondAdmin');
  assert.deepEqual(await status(),{is_admin:true,requires_mfa:false});
- assert.equal((await dashboard('snapshot')).capacity.used,13);
+ assert.equal((await dashboard('snapshot')).capacity.used,15);
  assert.match((await dashboard('create_invite',{email:'test-mfa-policy@hh-qa.invalid'})).token,/^[a-f0-9]{64}$/);
  assert.deepEqual((await content('set_palette',{palette:'summer',enabled:true})).seasonal_palettes,['spring','summer']);
  for(const role of ['admin','owner','unapprovedAlias']){
@@ -708,7 +731,7 @@ try{
  await assert.rejects(acknowledge([versionedUpdate.id]),/permission denied/);
  console.log('HH notice history and versions passed: legacy rows, normalized releases, idempotency, image updates, confirmed member access, archive exclusion, and stable pagination.');
  console.log('HH admin policy checks passed: MFA required by default and on missing settings, explicit TEST opt-out, private setting, and exact identity authorization.');
- console.log('HH admin database checks passed: exact identity grants, existing host access and separate MFA, shared pilot seats and mail claims, old and new invitation redemption, atomic request capture, preview, deduplication and expiry.');
+ console.log('HH admin database checks passed: exact identity grants, existing host access and separate MFA, uncapped approvals and mail claims, old and new invitation redemption, atomic request capture, preview, deduplication and expiry.');
  console.log('HH content checks passed: confirmed household-reader scope, explicit admin publication, idempotent retries, archives, seasonal availability, and restricted database grants.');
 
  await db.exec(`reset role;

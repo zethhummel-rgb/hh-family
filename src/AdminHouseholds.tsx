@@ -68,7 +68,7 @@ export default function AdminHouseholds({getClient}:{getClient:GetAdminClient}){
    setSelected(null);setConfirmation('');await load();
   }catch(e){setDeleteError((e as Error).message)}finally{setBusy(false)}
  }
- return <section className="panel admin-households"><p className="detail">Deleting a household permanently removes its HH calendar, lists, reminders, profiles and all members’ login accounts. It frees its pilot place. Calendars already created in Google remain in Google.</p>
+ return <section className="panel admin-households"><p className="detail">Deleting a household permanently removes its HH calendar, lists, reminders, profiles and all members’ login accounts. Calendars already created in Google remain in Google.</p>
   <button type="button" className="text-button" disabled={busy||loading||selected!==null} onClick={()=>void load()}>Refresh households</button>
   {listError&&<p className="message error" role="alert">{listError}</p>}
   {notice&&<p ref={status} role="status" tabIndex={-1}>{notice}</p>}

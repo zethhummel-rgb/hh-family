@@ -32,7 +32,7 @@ await denied("select public.pilot_invitations('create','fourth@hh-qa.invalid')")
 await db.exec('reset role;');await db.exec(fs.readFileSync(new URL('../database/pilot-seven-spots.sql',import.meta.url),'utf8'));await as('host');
 for(let n=4;n<=7;n++)await value("select public.pilot_invitations('create',$1)",['extra-'+n+'@hh-qa.invalid']);
 await assert.rejects(db.query("select public.pilot_invitations('create','eighth@hh-qa.invalid')"),/seven invited households/);
-// Add seven more places to an existing full seven-place pilot.
+// Historical upgrade fixture only. check-hh-admin-database.mjs tests the subsequent removal of both quotas.
 await db.exec('reset role;');await db.exec(fs.readFileSync(new URL('../database/pilot-fourteen-spots.sql',import.meta.url),'utf8'));await as('host');
 for(let n=8;n<=14;n++)await value("select public.pilot_invitations('create',$1)",['extra-'+n+'@hh-qa.invalid']);
 await assert.rejects(db.query("select public.pilot_invitations('create','fifteenth@hh-qa.invalid')"),/fourteen invited households/);
@@ -203,5 +203,5 @@ assert.equal(await value('select count(*)::int from public.households where id=$
 console.log('Self-service deletion passed: member/owner permissions, cross-household denial, protected admin, typed confirmations, member profile/data preservation, owner full cleanup, sessions and atomic rollback.');
 
 await db.close();
-console.log('Isolated PostgreSQL checks passed: host-only controls, three-to-seven-to-fourteen-place migrations, fourteen-home cap, revoke/wrong-email/unconfirmed/replay denial, separate households, family invitations, item/event/profile RLS, owner edits, cross-home profile-link rejection, and anonymous denial. No external database was contacted.');
+console.log('Isolated PostgreSQL checks passed: host-only controls, historical quota migrations, revoke/wrong-email/unconfirmed/replay denial, separate households, family invitations, item/event/profile RLS, owner edits, cross-home profile-link rejection, and anonymous denial. No external database was contacted.');
 console.log('Invitation email database checks passed: service-only grants, owner/host permissions, intended recipient, single-flight leases, same-invitation retries, stale-claim protection, sent deduplication, no raw-token storage, expired/revoked/used denial and recipient/actor rate limits.');

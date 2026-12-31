@@ -53,7 +53,7 @@ let managedHomes=[
    if (u.pathname.startsWith('/auth/'))data=user;
    else if(table==='record_household_use'){assert.deepEqual(req.postDataJSON(),{target_household:home});householdUseReports++;data=null;}
    else if(table==='pilot_status')data={is_host:true};
-   else if(table==='hh_admin_dashboard')data={requests:[],invitations:[],capacity:{used:0,total:14}};
+   else if(table==='hh_admin_dashboard')data={requests:[],invitations:[],capacity:{used:0,total:'unlimited'}};
    else if(table==='hh_admin_releases')data={releases:[],can_release:false};
    else if(table==='hh-release-dispatch')data={available:false};
    else if(table==='hh_admin_status')data={is_admin:true,requires_mfa:false};

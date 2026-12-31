@@ -752,6 +752,7 @@ async function run(){
    let pilotRequests=[{id:'request-fixture',name:'Fixture applicant',email:'request@example.invalid',received_at:'2026-11-26T17:00:00Z',status:'preview'}];
    let pilotInvitations=state==='authorized'?[
     {id:'unused-invite',email:'unused@example.invalid',created_at:'2026-11-26T17:00:00Z',expires_at:'9999-01-01T00:00:00Z',used_at:null},
+    ...Array.from({length:13},(_,i)=>({id:'existing-'+i,email:'existing-'+i+'@example.invalid',created_at:'2026-11-26T17:00:00Z',expires_at:'2026-12-10T17:00:00Z',used_at:'2026-11-27T17:00:00Z'})),
     {id:'accepted-invite',email:'accepted@example.invalid',created_at:'2026-11-26T17:00:00Z',expires_at:'9999-01-01T00:00:00Z',used_at:'2026-11-27T17:00:00Z'},
    ]:[];
    const releaseScenario=['admin-releases','admin-release-disconnected'].includes(state);
@@ -968,7 +969,7 @@ async function run(){
       pilotRequests=pilotRequests.filter(row=>row.id!==payload.id);
       pilotWrites.push(action);
      }else assert.equal(action,'snapshot');
-     data={requests:pilotRequests,invitations:pilotInvitations,capacity:{used:pilotInvitations.length,total:14}};
+     data={requests:pilotRequests,invitations:pilotInvitations,capacity:{used:pilotInvitations.length,total:'unlimited'}};
     }
     else if(name==='hh_admin_releases'){
      if(!releaseScenario){assert.ok(approved);return route.fulfill({json:{releases:[],can_release:false}})}
@@ -1137,6 +1138,12 @@ async function run(){
       if(releaseScenario)await checkAdminReleases(page,state==='admin-releases',draftWrites,dispatchWrites,storageRequests,
        (status,error=null,updated_at=releaseRecord.updated_at)=>{releaseRecord={...releaseRecord,status,error,updated_at}});
       if(state==='authorized'){
+       await page.getByRole('button',{name:'Invite Fixture applicant',exact:true}).click();
+       assert.equal(await page.getByLabel('Recipient email').inputValue(),'request@example.invalid');
+       const issueInvite=page.getByRole('button',{name:liveBuild?'Send invitation':'Create invitation',exact:true});
+       assert.equal(await issueInvite.isEnabled(),true,'Invitation 16 can be reviewed after 14 accepted and one pending');
+       assert.deepEqual(pilotWrites,[],'Selecting a request must not auto-approve it');
+       await page.getByLabel('Recipient email').fill('');
        const dismiss=page.getByRole('button',{name:'Dismiss request from Fixture applicant',exact:true});
        await dismiss.click();
        await page.getByRole('form',{name:'Dismiss join request?'}).getByRole('button',{name:'Cancel',exact:true}).click();
@@ -1152,11 +1159,11 @@ async function run(){
        await page.getByRole('button',{name:'Nudge unused@example.invalid',exact:true}).click();
        await page.getByText(liveBuild?'Reminder email submitted for delivery.':'TEST nudge prepared. The fresh signup link is ready to copy.',{exact:true}).waitFor();
        await page.getByText(/^Last nudged /).waitFor();
-       await page.getByText('2 of 14 pilot places reserved',{exact:true}).waitFor();
+       await page.getByText('14 accepted · 1 pending',{exact:true}).waitFor();
        await page.getByRole('button',{name:'Delete invitation for unused@example.invalid',exact:true}).click();
        await page.getByRole('form',{name:'Delete invitation?'}).getByRole('button',{name:'Delete invitation',exact:true}).click();
        await page.getByText('Invitation deleted.',{exact:true}).waitFor();
-       await page.getByText('1 of 14 pilot places reserved',{exact:true}).waitFor();
+       await page.getByText('14 accepted · 0 pending',{exact:true}).waitFor();
        assert.deepEqual(pilotWrites,['dismiss_request','nudge','delete_invite']);
        await page.getByRole('button',{name:'App ratings',exact:true}).click();
        const ratingsSwitch=checked=>page.getByRole('switch',{name:'Show the rating pop-up',checked});

@@ -125,8 +125,8 @@ form { display: grid; gap: .9rem; }
 .inbox-records { margin-block: .65rem; }
 .panel { padding: clamp(1rem, 3vw, 1.55rem); box-shadow: 0 3px 12px #20382c0a; }
 .composer form { margin-top: 1.15rem; }
-.detail, .capacity { color: var(--muted); font-size: .875rem; }
-.capacity { margin-top: .55rem; }
+.detail, .invitation-summary { color: var(--muted); font-size: .875rem; }
+.invitation-summary { margin-top: .55rem; }
 .receipt { margin-top: 1rem; border-top: 1px solid var(--line); padding-top: 1rem; overflow-wrap: anywhere; }
 .receipt button { margin: .45rem .3rem .35rem 0; font-size: .9rem; }
 .receipt details { margin-top: .25rem; font-size: .86rem; }
