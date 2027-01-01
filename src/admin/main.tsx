@@ -1,6 +1,6 @@
 import {lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
-import {ArrowUpRight, Bell, LogOut, MessageSquare, PackageCheck, Palette, Star, Ticket, Users} from 'lucide-react';
+import {ArrowUpRight, Bell, ChartColumn, LogOut, MessageSquare, PackageCheck, Palette, Star, Ticket, Users} from 'lucide-react';
 import {testEnvironment} from '../config';
 import {appReleaseVersion} from '../releaseVersion';
 import {productVersion} from '../versionLabel';
@@ -11,6 +11,7 @@ import {
 } from './api';
 import ContentPanel from './ContentPanel';
 import Inbox from './Inbox';
+import WebsiteStats from './WebsiteStats';
 import './styles.css';
 import './dashboard.css';
 
@@ -282,6 +283,7 @@ const emailStatus: Record<string, string> = {sent: 'Email submitted', sending: '
 const adminViews = [
   {id: 'releases', label: 'Releases', icon: PackageCheck, description: 'Manage web and iPhone releases for HH Family.'},
   {id: 'pilot', label: 'Pilot access', icon: Ticket, description: 'Review requests to join HH and track household invitations.'},
+  {id: 'website', label: 'Website stats', icon: ChartColumn, description: 'See how often people visit hhfamily.ca, try Maple House and request an invite.'},
   {id: 'households', label: 'Manage households', icon: Users, description: 'Review pilot households and see when they last used HH.'},
   {id: 'notices', label: 'Notices & updates', icon: Bell, description: 'Preview and publish pop-ups that members see when they open HH.'},
   {id: 'palettes', label: 'Seasonal palettes', icon: Palette, description: 'Choose which seasonal and holiday themes members can use and when.'},
@@ -317,6 +319,7 @@ function AdminWorkspace({getClient, signOut}: {getClient: GetAdminClient; signOu
     {error && <p className="message error" role="alert">{error}</p>}
     <section id="admin-workspace-panel" aria-labelledby="admin-workspace-heading">
       {pilotOpened && <div hidden={view !== 'pilot'}><Dashboard getClient={getClient} /></div>}
+      {view === 'website' && <WebsiteStats getClient={getClient} />}
       {view === 'households' && <Suspense fallback={<p role="status">Loading households…</p>}>
         <AdminHouseholds getClient={getClient} />
       </Suspense>}

@@ -84,6 +84,41 @@ try{
  for(const role of ['host','admin','secondAdmin']){
   await db.query('insert into private.hh_site_admins(user_id,verified_email,pilot_host_user_id) values($1,$2,$3)',[roles[role],email(role),roles.host]);
  }
+ // Only a daily total can be written. Neither a browser key nor an ordinary member can read it.
+ await db.exec(read('supabase/migrations/20270101232405_hh_anonymous_website_stats.sql'));
+ const stats=()=>value('select public.hh_admin_website_stats()');
+ const countStep=step=>value('select public.hh_record_website_step($1)',[step]);
+ const origin=site=>value("select set_config('request.headers',$1,false)",[JSON.stringify({origin:site})]);
+ await db.exec("set role anon; set request.method='POST'");
+ await assert.rejects(stats(),/permission denied/);
+ await assert.rejects(value('select * from hh_site_stats.daily'),/permission denied/);
+ await assert.rejects(countStep('visit'),/Website only/);
+ await origin('https://hhfamily.ca.example.org');
+ await assert.rejects(countStep('visit'),/Website only/);
+ await origin('https://hhfamily.ca');
+ await assert.rejects(countStep('arbitrary'),/Unknown website step/);
+ await assert.rejects(countStep(null),/Unknown website step/);
+ await db.exec("set request.method='GET'");
+ await assert.rejects(countStep('visit'),/Website only/);
+ await db.exec("set request.method='POST'");
+ await countStep('visit');
+ await countStep('visit');
+ for(const step of ['demo_open','demo_use','demo_invite','request_open','request_start','request_sent'])await countStep(step);
+ await db.exec('reset role');
+ await db.exec("insert into hh_site_stats.daily values((now() at time zone 'America/Toronto')::date-29,'visit',3),((now() at time zone 'America/Toronto')::date-30,'visit',9)");
+ await as('owner','aal2');
+ await assert.rejects(stats(),/Admin access required/);
+ await assert.rejects(countStep('visit'),/permission denied/);
+ await as('admin');
+ await assert.rejects(stats(),/Verify your second factor/);
+ await as('admin','aal2');
+ await assert.rejects(value('select * from hh_site_stats.daily'),/permission denied/);
+ const readings=await stats();
+ assert.equal(readings.length,30);
+ assert.deepEqual(readings[0],{day:await dateInToronto(0),counts:{visit:2,demo_open:1,demo_use:1,demo_invite:1,request_open:1,request_start:1,request_sent:1}});
+ assert.deepEqual(readings[1].counts,{});
+ assert.deepEqual(readings[29],{day:await dateInToronto(-29),counts:{visit:3}});
+ await db.exec('reset role');
 
  await as('host');
  assert.equal(await value('select id from public.households'),hostHome);

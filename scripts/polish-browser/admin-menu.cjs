@@ -333,7 +333,7 @@ async function checkAdminPaletteSchedule(page,paletteWrites){
  await nav.waitFor();
  const active=nav.locator('button[aria-current="page"]');
  assert.deepEqual(await nav.getByRole('button').allTextContents(),[
-  'Releases','Pilot access','Manage households','Notices & updates','Seasonal palettes','Feedback & ideas','App ratings',
+  'Releases','Pilot access','Website stats','Manage households','Notices & updates','Seasonal palettes','Feedback & ideas','App ratings',
  ]);
  assert.equal(await active.innerText(),'Pilot access');
  await nav.getByRole('button',{name:'Seasonal palettes',exact:true}).click();
@@ -802,6 +802,7 @@ async function run(){
    let ratingPromptEnabled=false;
    const {promise:queuedRatingNotice,resolve:ratingNoticeRefreshed}=Promise.withResolvers();
    let accountChecks=0,roleChecks=0,dashboardChecks=0,tokenRequests=0;
+   let websiteReads=0;
    let mfaVerified=false,temporarilyOffline=false;
    setFixtureHandler(async route=>{
     const req=route.request(),target=new URL(req.url()),name=target.pathname.split('/').pop();
@@ -954,6 +955,15 @@ async function run(){
       {json:{is_admin:approved,requires_mfa:state==='admin-mfa'&&!mfaVerified}});
      checked(true);
      return;
+    }
+    else if(name==='hh_admin_website_stats'){
+     assert.equal(state,'authorized');
+     assert.equal(req.headers().authorization,'Bearer '+fixtureSession.access_token);
+     if(++websiteReads===2)return route.fulfill({status:403,json:{message:'Admin access required'}});
+     data=Array.from({length:30},(_,i)=>({
+      day:new Date(Date.UTC(2027,0,30-i)).toISOString().slice(0,10),
+      counts:i===1?{visit:70,demo_open:23,demo_use:10,demo_invite:6,request_open:9,request_start:7,request_sent:4}:i===29?{visit:30}:{},
+     }));
     }
     else if(name==='hh_admin_dashboard'){
      dashboardChecks++;
@@ -1165,6 +1175,31 @@ async function run(){
        await page.getByText('Invitation deleted.',{exact:true}).waitFor();
        await page.getByText('14 accepted · 0 pending',{exact:true}).waitFor();
        assert.deepEqual(pilotWrites,['dismiss_request','nudge','delete_invite']);
+       assert.equal(websiteReads,0);
+       await page.getByRole('button',{name:'Website stats',exact:true}).click();
+       await page.locator('[data-step="visit"]').waitFor();
+       assert.deepEqual(await page.locator('[data-step]').allTextContents(),['70','23','10','6','9','7','4']);
+       const originalViewport=page.viewportSize();
+       for(const width of [320,390,1280]){
+        await page.setViewportSize({width,height:844});
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Stats fit '+width+'px');
+        if(process.env.HH_STATS_PREVIEW)await page.screenshot({path:path.join(process.env.HH_STATS_PREVIEW,'stats-'+width+'.png'),fullPage:true});
+       }
+       await page.setViewportSize(originalViewport);
+       await page.getByRole('button',{name:'Today',exact:true}).click();
+       await page.getByText('No activity recorded for these dates yet.').waitFor();
+       await page.getByRole('button',{name:'30 days',exact:true}).click();
+       assert.equal(await page.locator('[data-step="visit"]').innerText(),'100');
+       await page.getByText('Daily breakdown',{exact:true}).click();
+       await page.getByLabel('Show daily totals for').selectOption('demo_use');
+       assert.equal(await page.locator('.stats-history li').count(),30);
+       assert.equal(await page.locator('.stats-history li b').nth(1).innerText(),'10');
+       const refreshStats=page.getByRole('button',{name:'Refresh website stats'});
+       await refreshStats.click();
+       await page.getByText(/Website stats couldn.t load/).waitFor();
+       await refreshStats.click();
+       await page.locator('[data-step="visit"]').waitFor();
+       assert.equal(websiteReads,3);
        await page.getByRole('button',{name:'App ratings',exact:true}).click();
        const ratingsSwitch=checked=>page.getByRole('switch',{name:'Show the rating pop-up',checked});
        await ratingsSwitch(false).click();
