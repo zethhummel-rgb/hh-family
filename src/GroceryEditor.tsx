@@ -5,16 +5,18 @@ import QuantityFields from './QuantityFields';
 import ChoiceDialog from './ChoiceDialog';
 import {matchingGroceries,groceryNameKey} from './groceryDuplicates';
 import {useEffect,useRef,useState} from 'react';
-import {Check,X} from 'lucide-react';
-import {groceryCategories} from './groceryStaplesData';
+import {Check,Star,X} from 'lucide-react';
+import {groceryCategories,normalizeGroceryTitle} from './groceryStaplesData';
 import {saveGrocery,validateGrocery,groceryDetails,type GroceryDraft} from './groceryData';
 import type {ReminderItem} from './taskReminders';
 import './grocery-details.css';
 
-export default function GroceryEditor({householdId,item,stores,groceries,opener,onClose,onSaved,onSave}:{groceries:ReminderItem[];householdId:string;item:ReminderItem|null;stores:string[];opener:HTMLElement|null;onClose:()=>void;onSaved:()=>Promise<void>;onSave?:(draft:GroceryDraft,item:ReminderItem|null,id:string,addBack:boolean)=>Promise<void>}){
+export default function GroceryEditor({householdId,item,stores,groceries,opener,onClose,onSaved,onSave,stapleKeys}:{stapleKeys?:string[];groceries:ReminderItem[];householdId:string;item:ReminderItem|null;stores:string[];opener:HTMLElement|null;onClose:()=>void;onSaved:()=>Promise<void>;onSave?:(draft:GroceryDraft,item:ReminderItem|null,id:string,addBack:boolean,starred:boolean)=>Promise<void>}){
  const [title,setTitle]=useState(item?.title||''),[category,setCategory]=useState(item?.category||'Produce'),[quantity,setQuantity]=useState(item?.grocery_quantity==null?'':String(item.grocery_quantity)),[unit,setUnit]=useState(item?.grocery_unit||''),[store,setStore]=useState(item?.grocery_store||''),[addBack,setAddBack]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [duplicates,setDuplicates]=useState<ReminderItem[]|null>(null);
- const snapshot=JSON.stringify([title,category,quantity,unit,store,addBack]);const baseline=useRef(snapshot);const guard=useUnsavedChanges(snapshot!==baseline.current,busy,onClose,()=>{submitInputCard(modal.current);return false});useModalScrollLock();
+ const [starred,setStarred]=useState(false);
+ const existingStaple=!!stapleKeys?.includes(normalizeGroceryTitle(title));
+ const snapshot=JSON.stringify([title,category,quantity,unit,store,addBack,starred]);const baseline=useRef(snapshot);const guard=useUnsavedChanges(snapshot!==baseline.current,busy,onClose,()=>{submitInputCard(modal.current);return false});useModalScrollLock();
  const modal=useRef<HTMLElement>(null),pending=useRef(false),requestId=useRef(crypto.randomUUID()),close=useRef(onClose);close.current=guard.requestClose;
  useEffect(()=>{
   modal.current?.querySelector('input')?.focus();
@@ -31,7 +33,7 @@ export default function GroceryEditor({householdId,item,stores,groceries,opener,
   const matches=adding?matchingGroceries(groceries,title,[item?.id||'',requestId.current]):[];
   if(!allowDuplicate&&matches.length){setDuplicates(matches);return}
   setDuplicates(null);pending.current=true;setBusy(true);
-  try{if(onSave)await onSave(draft,item,requestId.current,addBack);else await saveGrocery(householdId,draft,item,requestId.current,addBack);await onSaved();onClose()}catch(error){setError((error as Error).message||'Could not save this grocery item.')}finally{pending.current=false;setBusy(false)}
+  try{if(onSave)await onSave(draft,item,requestId.current,addBack,starred);else await saveGrocery(householdId,draft,item,requestId.current,addBack,starred);await onSaved();onClose()}catch(error){setError((error as Error).message||'Could not save this grocery item.')}finally{pending.current=false;setBusy(false)}
  }
  function submit(event:React.FormEvent){event.preventDefault();void save()}
 
@@ -39,7 +41,17 @@ export default function GroceryEditor({householdId,item,stores,groceries,opener,
  return <div className="modal-backdrop quick-form-backdrop" onClick={event=>{if(event.target===event.currentTarget&&!busy)guard.requestClose()}}><section className="modal grocery-editor quick-form" role="dialog" aria-modal="true" aria-labelledby="grocery-editor-title" ref={modal}>
   <InputCardHandle onRequestClose={()=>guard.requestClose()} modal={modal} dirty={snapshot!==baseline.current} busy={busy} onClose={onClose} onSave={()=>submitInputCard(modal.current)}/><header className="quick-form-heading"><button type="button" className="modal-close icon-button" aria-label="Close grocery editor" disabled={busy} onClick={()=>guard.requestClose()}><X/></button><h2 id="grocery-editor-title">{item?'Edit grocery item':'Add grocery item'}</h2></header>
   <form onSubmit={submit}><fieldset disabled={busy} className="grocery-fields">
-   <label>Item<input required maxLength={160} value={title} onChange={event=>setTitle(event.target.value)} placeholder="e.g. Kidney beans"/></label>
+   <div className="grocery-name-field">
+    <div className="grocery-name-label">
+     <label htmlFor="grocery-item-name">Item</label>
+     {!item&&<button type="button" className="grocery-star" aria-pressed={existingStaple||starred}
+       disabled={existingStaple} onClick={()=>setStarred(value=>!value)}>
+      <Star size={19} aria-hidden="true" fill={existingStaple||starred?'currentColor':'none'}/>
+      {existingStaple?'Already in Staples':'Save to Staples'}
+     </button>}
+    </div>
+    <input id="grocery-item-name" required maxLength={160} value={title} onChange={event=>setTitle(event.target.value)} placeholder="e.g. Kidney beans"/>
+   </div>
    <QuantityFields quantity={quantity} unit={unit} onQuantity={value=>{setQuantity(value);if(!value)setUnit('')}} onUnit={setUnit}/>
 
    <div className="quick-form-pair"><label>Category<select aria-label="Category" value={category} onChange={event=>setCategory(event.target.value)}>{groceryCategories.map(value=><option key={value}>{value}</option>)}</select></label><label>Store (optional)<input value={store} maxLength={80} onChange={event=>setStore(event.target.value)} placeholder="e.g. Costco" list="grocery-store-options"/></label></div><datalist id="grocery-store-options">{stores.map(value=><option key={value} value={value}/>)}</datalist>

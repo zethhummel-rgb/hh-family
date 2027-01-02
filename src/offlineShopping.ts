@@ -1,13 +1,13 @@
 import { accountStorage, activeAccountStorageCurrent, accountSwitchBlocked, currentAccountStorage, supabase } from './supabase';
 import { authNamespace } from './config';
 import type { ReminderItem } from './taskReminders';
-import {validateGrocery, type GroceryDraft} from './groceryData';
+import {insertStarredGrocery,stapleAddedEvent,validateGrocery, type GroceryDraft} from './groceryData';
 
 export type ShoppingItem = {
   id: string; title: string; done: boolean; version: number; detail: string; category: string;
   quantity?:number|null; unit?:string|null; store?:string|null;
 };
-type Intent = {done?:boolean; draft?:GroceryDraft; version:number; token:string; create?:boolean};
+type Intent = {done?:boolean; draft?:GroceryDraft; version:number; token:string; create?:boolean; starred?:boolean};
 type Pick = Intent & {attempt?:Intent; conflict?:{server:ShoppingItem|null}};
 export type Trip = {
   user: string; home: string; name: string; saved: number; rows: ShoppingItem[];
@@ -102,7 +102,7 @@ export async function pickItem(trip:Trip, id:string, done:boolean) {
     return current;
   });
 }
-export async function queueGrocery(trip:Trip,draft:GroceryDraft,item:ReminderItem|null,requestId:string,addBack=false) {
+export async function queueGrocery(trip:Trip,draft:GroceryDraft,item:ReminderItem|null,requestId:string,addBack=false,starred=false) {
   const value=validateGrocery(draft),id=item?.id||requestId;
   await edit(trip.user,current=>{
     if(!current||current.home!==trip.home)throw Error('Open your grocery list again before saving.');
@@ -110,7 +110,7 @@ export async function queueGrocery(trip:Trip,draft:GroceryDraft,item:ReminderIte
     if(item&&!row)throw Error('This item is no longer on your list.');
     if(!item&&row)throw Error('This item is already saved. Close the editor to view it.');
     if(!row)current.rows.push(shoppingItem({id,...value,done:false,reminder_version:1}));
-    current.picks[id]={...pending,draft:value,version:pending?.version??item?.reminder_version??1,
+    current.picks[id]={...pending,draft:value,...(!item&&starred?{starred:true}:{}),version:pending?.version??item?.reminder_version??1,
       token:crypto.randomUUID(),create:pending?.create||!item,
       ...(!item||addBack?{done:false}:{})};
     return current;
@@ -128,7 +128,7 @@ export async function resolveGrocery(trip:Trip,id:string,keep:boolean) {
     if(keep&&local){
       const nextId=conflict.server?id:crypto.randomUUID();
       if(!conflict.server)current.rows.push({...local,id:nextId});
-      current.picks[nextId]={draft:pending.draft,done:pending.done,
+      current.picks[nextId]={draft:pending.draft,done:pending.done,starred:!conflict.server&&pending.starred,
         version:conflict.server?.version||1,create:!conflict.server,token:crypto.randomUUID()};
     }
     return current;
@@ -198,7 +198,7 @@ export async function syncTrip(trip:Trip) {
         if(!pending||pending.conflict)return current;
         retry=!!pending.attempt;
         if(!pending.attempt)pending.attempt={done:pending.done,draft:pending.draft,
-          version:pending.version,create:pending.create,token:pending.token};
+          version:pending.version,create:pending.create,starred:pending.starred,token:pending.token};
         pick=pending.attempt;
         return current;
       });
@@ -208,6 +208,8 @@ export async function syncTrip(trip:Trip) {
       // An uncertain insert is only read back. If it vanished, ask before adding
       // it anew; retrying an insert could resurrect an item someone removed.
       const result = attempt.create ? retry ? {data:null,error:null} :
+        attempt.starred && attempt.draft ?
+        await insertStarredGrocery(trip.home,id,attempt.draft,attempt.done??false).abortSignal(signal()).maybeSingle<RawItem & {reminder_version:number}>() :
         await client.from('household_items').insert({...payload,id,household_id:trip.home,kind:'grocery',person:'Everyone'})
           .select(fields).abortSignal(signal()).maybeSingle() :
         await client.from('household_items').update(payload)
@@ -244,6 +246,7 @@ export async function syncTrip(trip:Trip) {
         else if(!current.picks[id]) current.rows = current.rows.filter(row => row.id !== id);
         return current;
       });
+      if(attempt.create && attempt.starred && server && valid())window.dispatchEvent(new Event(stapleAddedEvent));
     }
     if (!valid()) return;
     const fresh = await client.from('household_items').select(fields).eq('household_id',trip.home)

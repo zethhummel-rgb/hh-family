@@ -1,5 +1,5 @@
 // Stable web release key for the release queue, archived notices and rollout gates.
-export const appReleaseVersion = 'V4.7';
+export const appReleaseVersion = 'V4.8';
 
 export function parseReleaseVersion(value: string): string | undefined {
   const version = value.trim().toUpperCase();

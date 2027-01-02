@@ -3,3 +3,17 @@
 .grocery-shopping-tools{flex-wrap:wrap}.grocery-shopping-tools .search{flex-basis:100%;width:100%}.grocery-list-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;width:100%;max-width:380px;margin-left:auto}.grocery-list-options .grocery-store-filter{display:flex;flex-direction:column;align-items:stretch;min-width:0;margin:0;gap:5px}.grocery-list-options .grocery-store-filter select{width:100%;max-width:none}
 
 .grocery-qty{flex:0 0 42px;width:42px;min-width:0;text-align:center;color:var(--teal);font-variant-numeric:tabular-nums;line-height:1.3;overflow-wrap:anywhere}.grocery-qty>b{display:block;font-size:16px;font-weight:600}.grocery-qty.is-long>b{font-size:10px;letter-spacing:-.3px}.grocery-qty>small{display:block;font-size:9px;font-weight:400;color:var(--muted);margin-top:2px;line-height:1.35}.grocery-column-head{display:grid;grid-template-columns:24px 42px minmax(0,1fr);gap:8px;padding:4px 0 2px;color:var(--muted);font-size:9px;letter-spacing:.5px}.grocery-column-head>span:nth-child(2){text-align:center}.grocery-department{margin-top:16px}.grocery-department>h4{display:flex;align-items:center;gap:7px;font-size:10px;font-weight:500;color:var(--muted);margin:0 0 4px}.grocery-department>h4>span{font-size:9px;opacity:.75}.grocery-store-group+.grocery-store-group{padding-top:15px;border-top:1px solid var(--line)}
+
+.grocery-editor .grocery-name-field { margin-bottom: 12px; }
+.grocery-editor .grocery-name-label { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; margin-bottom: 6px; }
+.grocery-editor .grocery-name-label label, .grocery-editor .grocery-name-field input { margin: 0; }
+.grocery-editor .grocery-star {
+ display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+ min-height: 44px; padding: 6px 12px; color: var(--ink); background: transparent;
+ border: 1px solid var(--line); border-radius: 99px; font-weight: 600; font-size: .875rem;
+}
+.grocery-editor .grocery-star svg { flex: none; }
+.grocery-editor .grocery-star[aria-pressed=true] {
+ background: var(--teal); color: var(--theme-on-accent, white); border-color: transparent;
+}
+.grocery-editor .grocery-star[aria-pressed=true]:disabled { background: transparent; color: var(--teal); opacity: 1; cursor: default; }

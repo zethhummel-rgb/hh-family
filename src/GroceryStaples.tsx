@@ -5,6 +5,7 @@ import type {ReactNode} from 'react';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {Check,ChevronDown,Pencil,Plus,ShoppingBasket,Star,Trash2} from 'lucide-react';
 import {addGroceryStaples,deleteGroceryStaple,groceryCategories,loadGroceryStaples,normalizeGroceryTitle,saveGroceryStaple,type GroceryStaple} from './groceryStaplesData';
+import {stapleAddedEvent} from './groceryData';
 import './grocery-staples.css';
 
 type Grocery={id:string;title:string;category:string;done:number|boolean};
@@ -28,8 +29,9 @@ export function useGroceryStaples(householdId:string,enabled:boolean){
   void load();
   const refresh=()=>{if(!document.hidden)void load()};
   window.addEventListener('focus',refresh);
+  window.addEventListener(stapleAddedEvent,refresh);
   const timer=setInterval(refresh,30000);
-  return()=>{generation.current++;window.removeEventListener('focus',refresh);clearInterval(timer)};
+  return()=>{generation.current++;window.removeEventListener('focus',refresh);window.removeEventListener(stapleAddedEvent,refresh);clearInterval(timer)};
  },[enabled,load]);
  const keys=useMemo(()=>rows?.map(item=>normalizeGroceryTitle(item.title)).sort(),[rows]);
  return {rows,setRows,keys,loading,loadError,load};

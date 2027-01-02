@@ -31,6 +31,27 @@ assert.equal(await scalar('select count(*)::int from public.households'),1);
 await assert.rejects(db.query('update public.household_items set reminder_version=100 where id=$1',[item.id]),/permission/);
 assert.equal(await scalar("select has_function_privilege('authenticated','private.maintain_grocery_revision()','EXECUTE')"),false);
 assert.equal(await scalar("select prosecdef from pg_proc where oid='private.maintain_grocery_revision()'::regprocedure"),false);
+// Exercise the actual star transaction under the same restricted grants as the client.
+await db.exec('reset role');
+const migration=fs.readdirSync(new URL('../supabase/migrations/',import.meta.url)).filter(x=>x.endsWith('_hh_add_starred_grocery.sql'));
+assert.equal(migration.length,1);
+await db.exec(read('supabase/migrations/'+migration[0]));
+const starred=(name,category='Pantry',picked=false,hid=a)=>db.query(
+ "select * from public.hh_add_starred_grocery($1,gen_random_uuid(),$2,$3,2,'cans','Test market',$4)",[hid,name,category,picked]);
+await db.exec('set role anon');await assert.rejects(starred('Secret'),/permission/);
+await as('other');await assert.rejects(starred('Secret'),/row-level security/);
+await as('member');
+const star=(await starred('Black   beans')).rows[0];
+assert.equal(star.title,'Black   beans');assert.equal(star.category,'Pantry');assert.equal(star.grocery_quantity,'2');
+assert.equal(star.grocery_store,'Test market');assert.equal(star.grocery_unit,'cans');assert.equal(star.done,false);
+await as('owner');assert.equal((await starred('BLACK beans','Other',true)).rows[0].done,true);
+assert.deepEqual((await db.query("select title,category from public.household_grocery_staples where title_key='black beans'")).rows,[{title:'Black beans',category:'Pantry'}]);
+assert.equal(await scalar("select count(*)::int from public.household_items where lower(title) like 'black%beans'"),2);
+await assert.rejects(starred('Black beans','Other',false,b),/row-level security/);
+await db.exec("reset role; alter table public.household_grocery_staples add constraint synthetic_failure check (title <> 'Rollback test')");
+await as('owner');await assert.rejects(starred('Rollback test'),/synthetic_failure/);
+assert.equal(await scalar("select count(*)::int from public.household_items where title='Rollback test'"),0);
+console.log('Star transaction passed for two members, duplicates, isolation and rollback.');
 // Deli flows through both existing batching paths without rewriting ingredient text.
 const staple=await scalar("insert into public.household_grocery_staples(household_id,title,category) values($1,'Sliced ham','Deli') returning id",[a]);assert.deepEqual(await scalar('select public.add_grocery_staples($1,$2::uuid[])',[a,[staple]]),{added:1,skipped:0});assert.deepEqual(await scalar('select public.add_grocery_staples($1,$2::uuid[])',[a,[staple]]),{added:0,skipped:1});
 const ingredientId='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';const meal=(await db.query("insert into public.household_meal_plans(household_id,title,meal_date,ingredients) values($1,'Sandwiches','2026-11-04',$2::jsonb) returning *",[a,JSON.stringify([{id:ingredientId,title:'200 g turkey',category:'Deli'}])])).rows[0];

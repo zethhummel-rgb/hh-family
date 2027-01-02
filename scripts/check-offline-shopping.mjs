@@ -13,9 +13,15 @@ identity('a');
 const backing={getItem:key=>store.get(key)??null,setItem:(key,val)=>store.set(key,val),removeItem:key=>store.delete(key)};
 const locks={request:async (name,opts,fn)=>(fn||opts)({name})};
 let writes=0,afterWrite=null;
+const starred=[];
 const client={
  auth:{getSession:async()=>({data:{session:{user:{id:now.user}}}})},
- rpc:()=>({abortSignal:async()=>({data:now.transition})}),
+ rpc:(name,args)=>{
+   if(name!=='hh_add_starred_grocery')return {abortSignal:async()=>({data:now.transition})};
+   starred.push(args);
+   return client.from('household_items').insert({id:args.item_id,title:args.item_title,category:args.item_category,
+     household_id:args.hid,kind:'grocery',done:args.picked_up,grocery_quantity:args.quantity,grocery_unit:args.unit,grocery_store:args.store});
+ },
  from(table){
    const filters={};let patch,insert;
    const query={
@@ -142,6 +148,20 @@ await mod.syncTrip(mod.savedTrip());
 assert.equal(rows.get('Milk').title,'Another household edit','A matched checkmark cannot authorize overwriting newer details');
 assert.equal(mod.savedTrip().picks.Milk.conflict.server.title,'Another household edit');
 await mod.resolveGrocery(mod.savedTrip(),'Milk',false);
+assert.equal(starred.length,0,'Standard shopping items never call the starred save');
+now.online=false;
+await mod.queueGrocery(mod.savedTrip(),draft('First'),null,'star-id',false,true);
+await mod.queueGrocery(mod.savedTrip(),draft('Final'),local('star-id'),'unused');
+await mod.pickItem(mod.savedTrip(),'star-id',true);
+assert.equal(starred.length,0);
+now.online=true;now.timeout=true;
+await assert.rejects(mod.syncTrip(mod.savedTrip()));
+assert.equal(mod.savedTrip().picks['star-id'].attempt.starred,true);
+await mod.syncTrip(mod.savedTrip());
+assert.equal(starred.length,1,'Lost acknowledgement reads back the item without recreating either record');
+assert.equal(starred[0].item_title,'Final');assert.equal(starred[0].picked_up,true);assert.equal(starred[0].store,'Test market');
+assert.equal(mod.savedTrip().picks['star-id'],undefined);
+assert.equal(rows.get('star-id').starred,undefined);
 const blockedWrites=writes;
 await mod.pickItem(mod.savedTrip(),'Milk',false);
 now.transition=true;await assert.rejects(mod.syncTrip(mod.savedTrip()),/transfer/);assert.equal(writes,blockedWrites);

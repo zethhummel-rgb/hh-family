@@ -53,9 +53,9 @@ export function useOfflineGroceries(user:string,home:string,name:string,items:Re
     void sync();
   }
   async function dismiss() {if(trip)await clearNotices(trip);}
-  async function save(draft:GroceryDraft,item:ReminderItem|null,id:string,addBack:boolean) {
+  async function save(draft:GroceryDraft,item:ReminderItem|null,id:string,addBack:boolean,starred=false) {
     const current=read();if(!current)throw Error('Connect and open Groceries before saving offline.');
-    await queueGrocery(current,draft,item,id,addBack);void sync();
+    await queueGrocery(current,draft,item,id,addBack,starred);void sync();
   }
   async function resolve(id:string,keep:boolean) {if(trip){await resolveGrocery(trip,id,keep);void sync();}}
   async function retry(){

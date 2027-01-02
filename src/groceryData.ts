@@ -33,9 +33,22 @@ export function validateGrocery(draft:GroceryDraft):GroceryDraft{
  if(store&&store.length>80)throw Error('Keep the store name within 80 characters.');
  return {title,category:draft.category,grocery_quantity:q,grocery_unit:unit,grocery_store:store};
 }
-export async function saveGrocery(hid:string,draft:GroceryDraft,current:ReminderItem|null,requestId:string,addBack=false){
+export const stapleAddedEvent='hh-staple-added';
+export function insertStarredGrocery(hid:string,id:string,draft:GroceryDraft,done:boolean){
+ return supabase.rpc('hh_add_starred_grocery',{
+  hid,item_id:id,item_title:draft.title,item_category:draft.category,picked_up:done,
+  quantity:draft.grocery_quantity,unit:draft.grocery_unit,store:draft.grocery_store
+ });
+}
+export async function saveGrocery(hid:string,draft:GroceryDraft,current:ReminderItem|null,requestId:string,addBack=false,starred=false){
  const value=validateGrocery(draft);
  if(await transitionActive(hid))throw Error('Finish your household transfer before changing grocery details. Your existing shopping list remains available.');
+ if(!current&&starred){
+  const result=await insertStarredGrocery(hid,requestId,value,false).single();
+  if(result.error||!result.data)throw Error(result.error?.message||'Could not save this item to your list and Staples.');
+  window.dispatchEvent(new Event(stapleAddedEvent));
+  return;
+ }
  const result=current?await supabase.from('household_items').update({...value,...(addBack?{done:false}:{})}).eq('household_id',hid).eq('kind','grocery').eq('id',current.id).eq('reminder_version',current.reminder_version||1).select('id').maybeSingle():await supabase.from('household_items').insert({...value,id:requestId,household_id:hid,kind:'grocery',person:'Everyone'}).select('id').single();
  if(result.error)throw Error(result.error.message||'Could not save this grocery item.');
  if(!result.data)throw Error('This item changed or was removed by someone in your household. Close this form and refresh before editing again.');
